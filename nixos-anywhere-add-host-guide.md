@@ -315,7 +315,7 @@ For a standard UEFI server:
   ];
 
   # Set once at install time. Do NOT change after first boot.
-  system.stateVersion = "25.11";
+  system.stateVersion = "26.05";
 }
 ```
 
