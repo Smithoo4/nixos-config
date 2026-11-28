@@ -616,7 +616,7 @@ sudo ls /run/secrets/
 ```
 
 You should see the secrets listed in your configuration (e.g.
-`smithoo4-password`, `smithoo4-ssh-key`).
+`smithoo4-password`, etc.).
 
 Run a manual rebuild to confirm the host can pull and apply its configuration
 from GitHub:

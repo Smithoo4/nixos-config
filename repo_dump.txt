@@ -2157,7 +2157,7 @@ sudo ls /run/secrets/
 ```
 
 You should see the secrets listed in your configuration (e.g.
-`smithoo4-password`, `smithoo4-ssh-key`).
+`smithoo4-password`, etc.).
 
 Run a manual rebuild to confirm the host can pull and apply its configuration
 from GitHub:
@@ -2473,8 +2473,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
 ===== secrets/secrets.yaml =====
 #ENC[AES256_GCM,data:t6857UeV1fg3V40wTV0=,iv:o3vVKKn9ZJYg+ls/sNGjyvsXWNkrQux1Azh5VBiSO7o=,tag:85E34bK7dytatnH/ChUekw==,type:comment]
 smithoo4-password: ENC[AES256_GCM,data:gHEJQJ++4RDRu7nzCUthtk8jT2/yd4Hk02didBur49ywxUr2891WewoFj6bUTHwolRGubX7zOKpxG8a/hMTDIJUy2LNCjqB9XYm0dfTZP1Gd86JGvoX6N0MSMx9m4ewG1JMpDR2InveeWg==,iv:JMsaRkqpF0g3/S0g2NVDV/laHUf56afaY9AQgTsalBw=,tag:GdsmG3kRi/ltwZ2RkLNviQ==,type:str]
-smithoo4-ssh-key: ENC[AES256_GCM,data:MDxdN6jdSj5qhMfKqG10XpFFGL2mVsqPQWsoOBkGjJavhkZegOX8DuYTw/FeemCJ7UOa0iWT+z067VMOsFGSbCBOhKNCbfOJHbEzdZ6dreS7YNn1J7rtmD6hZPGQDM8ItTYzeuQFyvtP/f9WXIt9NYmTwxXSGJuAyWx3r2+ojDNV7eDrBtBDA0dnD+X0Zpwnfu8ihE4fj9FC6VAFQsZr4Ptznc+V8vKhKDu0+XfekUwbZCSfmbHW3u6Xsy/YwPgw8HIc1UoShs+TCC0THNg553H42TSciSdCibMupa0wLn1FLwECmWrOE0b7cAM/EAh5dmEBDjSOTt2Q6D0QmyJvf7fgCQ+QYdc5qZt93cL3oLYgjtqJHZBpoXLISlMv07m9jIrkCZFfD3gTXZGEB9D8LKRATM6xeVNXvFpu/6tSt7auVhhZ48TCp4kVqPokVnASYFrUDE6IQkqEDgxWUTI52VtrrQBlOcqKQWsiiV2JbJsfeb0XkF0EBJ0l1dlHuA59+Cu+v3/imqzQL4onGojjzXcglrmQIFEr/w5Be7Qpfb60u50MEy0RJZ43wIK6Osqm27QjYRHg2kKYLvBa,iv:JHLmwrhBeYiHIFF3S9/hyhZ/vfYi9HYPs/n0WECCQHk=,tag:M6DBN1EpG3dANrcr83Pf/g==,type:str]
-#ENC[AES256_GCM,data:za0RcMBv,iv:Psa0cynIFBobNZw/qAulqHehbqfdGqMwK3ea8WU/+3s=,tag:iO5zgNwZMf043PK86gSQeg==,type:comment]
+#ENC[AES256_GCM,data:eaiWm2l+,iv:lT96n2cewHVBu+ydDMjypuaCRQKVVAndO2G634JNVvQ=,tag:08qJlhXcTxhGxx4hgXE/sQ==,type:comment]
 msmtp-password: ENC[AES256_GCM,data:IR+YbvUnPdLgMv9c5kcx,iv:ktMbGNcrv1eYSfsIPl/Qplu79JpIv0I3HNs6ZUO2nQ4=,tag:AXOBvycgd1uZyzGH7ZXjsg==,type:str]
 msmtp-root-alias: ENC[AES256_GCM,data:rwfDBkhXaQ6CVz2Nvfge18LaDj5wgg==,iv:t8yCY8LbHA9ooPUweICxOzIRNxg7AApa/HAVKrG3xOM=,tag:2IHRaHslEuRov0Kb7KDLNw==,type:str]
 #ENC[AES256_GCM,data:/MP6cWtVKkz2q1Q=,iv:VgHmoVPiGbBnpZewExIRvX2SWjQBzIpkvt7NyeYCXoI=,tag:Rw7If5yIdIP003lVdPCegw==,type:comment]
@@ -2510,8 +2509,8 @@ sops:
             Y7qjbPmUj7GQEZS1HivjG352iWPJz75evpCQ1GrndySM+Fg19aUEVQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
-    lastmodified: "2026-10-09T15:55:28Z"
-    mac: ENC[AES256_GCM,data:eMpfhxXbFpgrwBK1TpS3eCOpRdlBxnm4XFtWW+IDUqmrRGZ6D3yciaaoKzyvGsfmWHQdoXKXIxRvjSVQKJnxcehO2+2F5+xNOiI/JkMd0kKGfi1yI183DYVvjYaWWkOaDGNkn5r3ExC+E/Zo5zjxVe8gLEAS7D9eTKW5hz3yHCg=,iv:8aSLdO9uwPbPz6lPBCO1UIleXfI0qC57WNVJSgEiK6g=,tag:ob+XECf+R/w8KVkozOajtw==,type:str]
+    lastmodified: "2026-11-28T16:48:15Z"
+    mac: ENC[AES256_GCM,data:3FVtk6Y3linA6vW5qCwrEYgldILYjH2EAHjzVlQUkzzOOzL6s8WEtDhERpBpQwtluNNqlj3aNjUsTLppF5PJbi5oQ1w9ivja17aT3FgRXaIU7Lzzy7/EjAqb/Gc9HJns+iDN3q9Wxgi4eJfA2ybc6p8Dh51wRJr2AgyzvTmNj2I=,iv:0ThTkpbTcu21803OYMXB58yznOW85W+lmDzN1DnpVKg=,tag:CFPyuxlGJq7ovIGmR6GDRQ==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.3
 
@@ -2536,10 +2535,6 @@ creation_rules:
   sops.secrets.smithoo4-password = {
     neededForUsers = true;
   };
-  sops.secrets.smithoo4-ssh-key = {
-    owner = "smithoo4";
-    mode = "0600";
-  };
 
   # User
   users.users.smithoo4 = {
@@ -2549,7 +2544,6 @@ creation_rules:
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMpbgg2fUmjFNcQ/ByytJKnYZYpl8kOcocbK8vAl/8Yq smithoo4@workstation"
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKlUTJNftUHaXItYUtlCawEHUd5HA9uUYhRW8LaFknW5 huiyi@ultramarine"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcNh5n0Fc/bJ9SaYSMyrw4EoJ98Of7iGJDIJ6K+Csb+ 13087392+Smithoo4@users.noreply.github.com"
     ];
   };
   services.openssh.settings.AllowUsers = [ "smithoo4" ];
@@ -2584,26 +2578,6 @@ creation_rules:
     };
   };
 
-  # SSH client
-  programs.ssh = {
-    enable = true;
-    enableDefaultConfig = false;
-    settings = {
-      "github.com" = {
-        hostname = "github.com";
-        user = "git";
-        identityFile = "/run/secrets/smithoo4-ssh-key";
-      };
-    };
-  };
-
-  home.file.".ssh/smithoo4_github_ed25519.pub" = {
-    source = ./smithoo4_github_ed25519.pub;
-  };
-
   home.stateVersion = "25.11";
 }
-
-===== users/smithoo4/smithoo4_github_ed25519.pub =====
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcNh5n0Fc/bJ9SaYSMyrw4EoJ98Of7iGJDIJ6K+Csb+ 13087392+Smithoo4@users.noreply.github.com
 

@@ -23,22 +23,5 @@
     };
   };
 
-  # SSH client
-  programs.ssh = {
-    enable = true;
-    enableDefaultConfig = false;
-    settings = {
-      "github.com" = {
-        hostname = "github.com";
-        user = "git";
-        identityFile = "/run/secrets/smithoo4-ssh-key";
-      };
-    };
-  };
-
-  home.file.".ssh/smithoo4_github_ed25519.pub" = {
-    source = ./smithoo4_github_ed25519.pub;
-  };
-
   home.stateVersion = "25.11";
 }
