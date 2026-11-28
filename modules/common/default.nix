@@ -60,7 +60,7 @@
   networking.nftables.enable = true;
 
   # Allow unfree packages
-  nixpkgs.config.allowUnfree = true;
+  nixpkgs.config.allowUnfree = true; # kept for future use
 
   # Packages
   environment.systemPackages = with pkgs; [
