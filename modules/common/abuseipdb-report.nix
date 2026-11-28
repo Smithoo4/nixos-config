@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 {
   sops.secrets.abuseipdb-apikey = { };
@@ -7,7 +7,7 @@
     [Definition]
     norestored = 1
 
-    actionban = APIKEY=$(${pkgs.coreutils}/bin/cat /run/secrets/abuseipdb-apikey) && \
+    actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
                 lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
                 ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
                   'https://api.abuseipdb.com/api/v2/report' \
