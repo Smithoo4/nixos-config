@@ -10,11 +10,10 @@
       ExecStart =
         let
           notifier = pkgs.writeShellScript "notify-failure" ''
-            #!/bin/sh
             UNIT="$1"
             HOSTNAME="${config.networking.hostName}"
 
-            /run/current-system/sw/bin/msmtp root <<EOF
+            ${pkgs.msmtp}/bin/msmtp root <<EOF
             To: root
             Subject: [NixOS] Service $UNIT failed on $HOSTNAME
 
