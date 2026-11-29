@@ -1,8 +1,6 @@
 {
   pkgs,
   self,
-  hostname,
-  timezone,
   ...
 }:
 {
@@ -19,11 +17,6 @@
 
   # zram
   zramSwap.enable = true;
-
-  # Hostname & locale
-  networking.hostName = hostname;
-  time.timeZone = timezone;
-  i18n.defaultLocale = "en_CA.UTF-8";
 
   # Sops-nix
   sops.defaultSopsFile = "${self}/secrets/secrets.yaml";

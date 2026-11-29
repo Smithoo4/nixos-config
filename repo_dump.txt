@@ -118,22 +118,14 @@
   outputs =
     { self, nixpkgs, ... }@inputs:
     let
+      hosts = [
+        "oneohm"
+        "fiveohm"
+      ];
       mkHost =
-        {
-          system,
-          hostname,
-          timezone ? "America/Edmonton",
-        }:
+        hostname:
         nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            inherit
-              inputs
-              self
-              hostname
-              timezone
-              ;
-          };
+          specialArgs = { inherit inputs self; };
           modules = [
             inputs.disko.nixosModules.disko
             inputs.sops-nix.nixosModules.sops
@@ -145,20 +137,8 @@
         };
     in
     {
-      nixosConfigurations = {
+      nixosConfigurations = nixpkgs.lib.genAttrs hosts mkHost;
 
-        oneohm = mkHost {
-          system = "x86_64-linux";
-          hostname = "oneohm";
-          timezone = "America/Edmonton";
-        };
-
-        fiveohm = mkHost {
-          system = "aarch64-linux";
-          hostname = "fiveohm";
-          timezone = "America/Toronto";
-        };
-      };
       checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
         system:
         nixpkgs.lib.mapAttrs (_: cfg: cfg.config.system.build.toplevel) (
@@ -268,30 +248,34 @@ result-*
 ===== hosts/fiveohm/default.nix =====
 { self, ... }:
 {
-  # Bootloader (UEFI — Oracle ARM A1)
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 10;
-  boot.loader.efi.canTouchEfiVariables = true;
-
-  # OCI: force predictable interface name (eth0) regardless of kernel enumeration order
-  boot.kernelParams = [ "net.ifnames=0" ];
-
-  # OCI: set nameservers explicitly — DHCP-provided DNS is unreliable on NixOS VPS installs
-  networking.nameservers = [
-    "149.112.121.10"
-    "149.112.122.10"
-  ];
+  # System
+  networking.hostName = "fiveohm";
+  time.timeZone = "America/Toronto";
+  i18n.defaultLocale = "en_CA.UTF-8";
+  nixpkgs.hostPlatform = "aarch64-linux";
 
   imports = [
     # Hardware
     ./hardware-configuration.nix
     ./disko.nix
 
-    # Users
-    # "${self}/users/…"
-
     # Services
     "${self}/modules/reverse-proxy"
+  ];
+
+  # Bootloader (UEFI — Oracle ARM A1)
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.systemd-boot.configurationLimit = 10;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  # Oracle Cloud (OCI)
+  # Force predictable interface name (eth0) regardless of kernel enumeration order
+  boot.kernelParams = [ "net.ifnames=0" ];
+
+  # Set nameservers explicitly — DHCP-provided DNS is unreliable on NixOS VPS installs
+  networking.nameservers = [
+    "149.112.121.10"
+    "149.112.122.10"
   ];
 
   # Set once at install time. Do NOT change after first boot.
@@ -378,23 +362,25 @@ result-*
 ===== hosts/oneohm/default.nix =====
 { self, ... }:
 {
-  # Bootloader (UEFI)
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 10;
-  boot.loader.efi.canTouchEfiVariables = true;
+  # System
+  networking.hostName = "oneohm";
+  time.timeZone = "America/Edmonton";
+  i18n.defaultLocale = "en_CA.UTF-8";
+  nixpkgs.hostPlatform = "x86_64-linux";
 
   imports = [
-
     # Hardware
     ./hardware-configuration.nix
     ./disko.nix
 
-    # Users
-
     # Services
     "${self}/modules/reverse-proxy"
-
   ];
+
+  # Bootloader (UEFI)
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.systemd-boot.configurationLimit = 10;
+  boot.loader.efi.canTouchEfiVariables = true;
 
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
@@ -662,8 +648,6 @@ in
 {
   pkgs,
   self,
-  hostname,
-  timezone,
   ...
 }:
 {
@@ -680,11 +664,6 @@ in
 
   # zram
   zramSwap.enable = true;
-
-  # Hostname & locale
-  networking.hostName = hostname;
-  time.timeZone = timezone;
-  i18n.defaultLocale = "en_CA.UTF-8";
 
   # Sops-nix
   sops.defaultSopsFile = "${self}/secrets/secrets.yaml";
