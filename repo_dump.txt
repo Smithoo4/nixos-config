@@ -45,11 +45,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795502373,
-        "narHash": "sha256-CiSQ3/bsP5gXG2SQzOgwhqwl9MkBRhQQqJd3YmpaYL4=",
+        "lastModified": 1795745122,
+        "narHash": "sha256-Gja9/QSid9d+cZFxkfouWo1V75Sm04sSFXQ9ZpwERXs=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "5b31ff946309736077f0c4ee23bb85d0a0a1c181",
+        "rev": "2ced669bc364aaadc953d5891c0d3edb6f521a00",
         "type": "github"
       },
       "original": {
@@ -2393,17 +2393,43 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [X] Cover installing on raspberry pi 4
     - [X] Cover installing on an oracle arm VPS
 
-### Phase 5: Ideas & Modular Exploration (Optional)
- - [ ] Evaluate Dynamic DNS using another provider
-        - [DYNU](https://www.dynu.com/en-US): I've used it before, and it has lots of nice features plus a wider selection of domain names.
-- [ ] Refactor configuration layout based on lessons learned
-- [ ] Static ip address on local network
-    - [ ] IPv4
-    - [ ] IPv6
-- [ ] Dynamic dns Using DuckDNS/DYNU on Public Network
-     - [ ] IP address Update script vs [ddns-updater](https://github.com/qdm12/ddns-updater) vs [ddclirnt](https://ddclient.net/) 
-     - [ ] IPv4 with NAT Port Forwarding
-     - [ ] IPv6
+### Phase 5: Refactor Configuration Layout Based on Lessons Learned
+- [ ] Repository structure & module organization
+    - [ ] Reorganize `modules/` into layers: `core`, `notify`, `server`, `security`, `reverse-proxy`, `hardware`
+    - [ ] Split `modules/common` into a true shared core and server-specific modules
+    - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
+    - [ ] Move `example-virtualhost.nix` to `docs/templates/`
+    - [ ] Move guides into `docs/`
+    - [ ] Extract the shared UEFI bootloader config into a `hardware` module
+    - [ ] Create a shared `disko` layout with the disk device set per host
+    - [ ] Move `AllowUsers` from the user module into `openssh.nix`
+- [ ] Wiring & host composition
+    - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
+    - [ ] Import all modules unconditionally via `modules/nixos/default.nix`
+    - [ ] Expose a `nixosModules.default` flake output
+    - [ ] Simplify `mkHost`: drop the `system`, `hostname` and `timezone` arguments and set them in the host files
+    - [ ] Set `nixpkgs.hostPlatform` explicitly in each host
+    - [ ] Add `roles/server.nix` using `lib.mkDefault`
+    - [ ] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
+    - [ ] Make the fail2ban `ignoreIP` list a per-host option
+    - [ ] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
+- [ ] Desktop & server coexistence
+    - [ ] Add `roles/desktop.nix` (no fail2ban/AbuseIPDB, no unattended reboots, SSH off or LAN-only)
+    - [ ] Split Home Manager into `modules/home/core.nix` and `modules/home/desktop.nix`
+    - [ ] Decide whether `users.mutableUsers = false` stays in core
+- [ ] Secrets management
+    - [ ] Split `secrets.yaml` into `common.yaml`, `server.yaml` and `reverse-proxy.yaml` (plus `hosts/<host>.yaml` as needed)
+    - [ ] Update `.sops.yaml` `creation_rules` for each recipient group
+    - [ ] Set `sopsFile` for each secret inside its module's `mkIf` block
+    - [ ] Run `sops updatekeys` on each secrets file
+- [ ] Formatting & cleanup
+    - [ ] Use kebab-case file names (e.g. `testPage.nix` → `test-page.nix`)
+    - [ ] Use one consistent section-comment style
+    - [ ] Move the trailing comments in `fail2ban.nix` to the file header or docs
+    - [ ] Add a `formatter` output for `nix fmt`
+- [ ] Documentation & validation
+    - [ ] Update the add-host guide for the new `mkHost`, roles and secrets layout
+    - [ ] Validate with `nix flake check` after each step
 
 ### Phase 6: Authentication & SSO
 *Goal: Evaluate alternatives to Authelia + lldap.*
@@ -2461,6 +2487,17 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - Optional: push notifications / webhooks
 
 > **Note:** Monitoring may be overkill depending on usage and scale. The value vs. effort/complexity will be evaluated before full implementation, with a preference for minimal, high-signal visibility rather than a heavy observability stack.
+
+### Phase 12: Future Things to Investigate (Optional)
+- [ ] Evaluate Dynamic DNS using another provider
+    - [DYNU](https://www.dynu.com/en-US): I've used it before, and it has lots of nice features plus a wider selection of domain names.
+- [ ] Static IP address on local network
+    - [ ] IPv4
+    - [ ] IPv6
+- [ ] Dynamic DNS using DuckDNS/DYNU on public network
+    - [ ] IP address update script vs [ddns-updater](https://github.com/qdm12/ddns-updater) vs [ddclient](https://ddclient.net/)
+    - [ ] IPv4 with NAT port forwarding
+    - [ ] IPv6
 
 ---
 
