@@ -60,6 +60,9 @@
     git
   ];
 
+  # Notifications
+  my.notify.enable = true;
+
   # Security
   my.security.fail2ban = {
     enable = true;
@@ -71,7 +74,15 @@
   };
   my.security.abuseipdb.report.enable = true;
 
-  # Notifications
-  my.notify.enable = true;
+  # Server
+  my.server.openssh = {
+    enable = true;
+    allowUsers = [ "smithoo4" ];
+  };
+  my.server.autoUpgrade = {
+    enable = true;
+    allowReboot = true;
+  };
+  my.security.abuseipdb.blocklist.enable = true;
 
 }
