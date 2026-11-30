@@ -15,6 +15,9 @@
     ./abuseipdb-report.nix
   ];
 
+  # Notifications
+  my.notify.enable = true;
+
   # zram
   zramSwap.enable = true;
 

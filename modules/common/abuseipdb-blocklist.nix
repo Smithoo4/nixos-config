@@ -76,7 +76,10 @@ in
   # ── Daily download: fetch, cache, load ─────────────────────────────
   systemd.services.abuseipdb-blocklist = {
     description = "Download and load AbuseIPDB blocklist into nftables";
-    after = [ "network-online.target" "nftables.service" ];
+    after = [
+      "network-online.target"
+      "nftables.service"
+    ];
     wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
@@ -94,12 +97,15 @@ in
   systemd.services.abuseipdb-blocklist-restore = {
     description = "Restore cached AbuseIPDB blocklist after nftables (re)load";
     after = [ "nftables.service" ];
-    partOf = [ "nftables.service" ];          # follow restarts
-    wantedBy = [ "nftables.service" "multi-user.target" ];
+    partOf = [ "nftables.service" ]; # follow restarts
+    wantedBy = [
+      "nftables.service"
+      "multi-user.target"
+    ];
     unitConfig.ReloadPropagatedFrom = "nftables.service"; # follow reloads
     serviceConfig = {
       Type = "oneshot";
-      RemainAfterExit = true;                 # required for ExecReload
+      RemainAfterExit = true; # required for ExecReload
       ExecStart = restoreScript;
       ExecReload = restoreScript;
     };

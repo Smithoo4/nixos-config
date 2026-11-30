@@ -1,33 +1,40 @@
-{ config, pkgs, ... }:
-
 {
-  # Reusable failure notifier for any systemd service
-  systemd.services."notify-failure@" = {
-    description = "Email notification when a systemd service fails";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
-      ExecStart =
-        let
-          notifier = pkgs.writeShellScript "notify-failure" ''
-            UNIT="$1"
-            HOSTNAME="${config.networking.hostName}"
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.my.notify.enable = lib.mkEnableOption "email notification when a systemd service fails (msmtp + notify-failure@)";
 
-            ${pkgs.msmtp}/bin/msmtp root <<EOF
-            To: root
-            Subject: [NixOS] Service $UNIT failed on $HOSTNAME
+  config = lib.mkIf config.my.notify.enable {
+    # Reusable failure notifier for any systemd service
+    systemd.services."notify-failure@" = {
+      description = "Email notification when a systemd service fails";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "root";
+        ExecStart =
+          let
+            notifier = pkgs.writeShellScript "notify-failure" ''
+              UNIT="$1"
+              HOSTNAME="${config.networking.hostName}"
 
-            Service: $UNIT
-            Host: $HOSTNAME
-            Time: $(date)
+              ${pkgs.msmtp}/bin/msmtp root <<EOF
+              To: root
+              Subject: [NixOS] Service $UNIT failed on $HOSTNAME
 
-            === Full status (last 1000 lines) ===
-            $(systemctl status -n 1000 "$UNIT")
+              Service: $UNIT
+              Host: $HOSTNAME
+              Time: $(date)
 
-            EOF
-          '';
-        in
-        "${notifier} %i";
+              === Full status (last 1000 lines) ===
+              $(systemctl status -n 1000 "$UNIT")
+              EOF
+            '';
+          in
+          "${notifier} %i";
+      };
     };
   };
 }

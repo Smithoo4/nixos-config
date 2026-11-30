@@ -45,11 +45,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795745122,
-        "narHash": "sha256-Gja9/QSid9d+cZFxkfouWo1V75Sm04sSFXQ9ZpwERXs=",
+        "lastModified": 1795963614,
+        "narHash": "sha256-n1a5xx+EsopmJXtW7iCKm/ZdWxndx4FJT8ZFpGbvkXo=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "2ced669bc364aaadc953d5891c0d3edb6f521a00",
+        "rev": "9aa1957a97793db1ac0df0b9f6a9d1da286a24f9",
         "type": "github"
       },
       "original": {
@@ -543,7 +543,10 @@ in
   # ── Daily download: fetch, cache, load ─────────────────────────────
   systemd.services.abuseipdb-blocklist = {
     description = "Download and load AbuseIPDB blocklist into nftables";
-    after = [ "network-online.target" "nftables.service" ];
+    after = [
+      "network-online.target"
+      "nftables.service"
+    ];
     wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
@@ -561,12 +564,15 @@ in
   systemd.services.abuseipdb-blocklist-restore = {
     description = "Restore cached AbuseIPDB blocklist after nftables (re)load";
     after = [ "nftables.service" ];
-    partOf = [ "nftables.service" ];          # follow restarts
-    wantedBy = [ "nftables.service" "multi-user.target" ];
+    partOf = [ "nftables.service" ]; # follow restarts
+    wantedBy = [
+      "nftables.service"
+      "multi-user.target"
+    ];
     unitConfig.ReloadPropagatedFrom = "nftables.service"; # follow reloads
     serviceConfig = {
       Type = "oneshot";
-      RemainAfterExit = true;                 # required for ExecReload
+      RemainAfterExit = true; # required for ExecReload
       ExecStart = restoreScript;
       ExecReload = restoreScript;
     };
@@ -662,6 +668,9 @@ in
     ./abuseipdb-report.nix
   ];
 
+  # Notifications
+  my.notify.enable = true;
+
   # zram
   zramSwap.enable = true;
 
@@ -743,41 +752,42 @@ in
 # journalctl -u fail2ban -f
 
 ===== modules/common/msmtp.nix =====
-{ config, ... }:
+{ config, lib, ... }:
 {
-  # Sops-nix
-  sops.secrets.msmtp-password = { };
-  sops.secrets.msmtp-root-alias = { };
-  sops.templates."aliases" = {
-    content = ''
-      root: ${config.sops.placeholder.msmtp-root-alias}
-    '';
-  };
+  config = lib.mkIf config.my.notify.enable {
+    # Sops-nix
+    sops.secrets.msmtp-password = { };
+    sops.secrets.msmtp-root-alias = { };
 
-  # msmtp
-  programs.msmtp = {
-    enable = true;
-    setSendmail = true;
-
-    defaults = {
-      tls = "on";
-      auth = "on";
-      tls_starttls = "on";
-      aliases = "/etc/aliases";
+    sops.templates."aliases" = {
+      content = ''
+        root: ${config.sops.placeholder.msmtp-root-alias}
+      '';
     };
 
-    accounts.default = {
-      host = "mail.shaw.ca";
-      port = 587;
-      user = "smith_oo4";
-      from = "smith_oo4@shaw.ca";
-      domain = "shaw.ca";
-      passwordeval = "cat ${config.sops.secrets.msmtp-password.path}";
+    # msmtp
+    programs.msmtp = {
+      enable = true;
+      setSendmail = true;
+      defaults = {
+        tls = "on";
+        auth = "on";
+        tls_starttls = "on";
+        aliases = "/etc/aliases";
+      };
+      accounts.default = {
+        host = "mail.shaw.ca";
+        port = 587;
+        user = "smith_oo4";
+        from = "smith_oo4@shaw.ca";
+        domain = "shaw.ca";
+        passwordeval = "cat ${config.sops.secrets.msmtp-password.path}";
+      };
     };
-  };
 
-  # Root mail alias
-  environment.etc."aliases".source = config.sops.templates."aliases".path;
+    # Root mail alias
+    environment.etc."aliases".source = config.sops.templates."aliases".path;
+  };
 }
 
 # NOTE: Rogers/Shaw SMTP in Canada is in flux and may be deprecated.
@@ -799,36 +809,43 @@ in
 }
 
 ===== modules/common/notify-failure.nix =====
-{ config, pkgs, ... }:
-
 {
-  # Reusable failure notifier for any systemd service
-  systemd.services."notify-failure@" = {
-    description = "Email notification when a systemd service fails";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
-      ExecStart =
-        let
-          notifier = pkgs.writeShellScript "notify-failure" ''
-            UNIT="$1"
-            HOSTNAME="${config.networking.hostName}"
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.my.notify.enable = lib.mkEnableOption "email notification when a systemd service fails (msmtp + notify-failure@)";
 
-            ${pkgs.msmtp}/bin/msmtp root <<EOF
-            To: root
-            Subject: [NixOS] Service $UNIT failed on $HOSTNAME
+  config = lib.mkIf config.my.notify.enable {
+    # Reusable failure notifier for any systemd service
+    systemd.services."notify-failure@" = {
+      description = "Email notification when a systemd service fails";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "root";
+        ExecStart =
+          let
+            notifier = pkgs.writeShellScript "notify-failure" ''
+              UNIT="$1"
+              HOSTNAME="${config.networking.hostName}"
 
-            Service: $UNIT
-            Host: $HOSTNAME
-            Time: $(date)
+              ${pkgs.msmtp}/bin/msmtp root <<EOF
+              To: root
+              Subject: [NixOS] Service $UNIT failed on $HOSTNAME
 
-            === Full status (last 1000 lines) ===
-            $(systemctl status -n 1000 "$UNIT")
+              Service: $UNIT
+              Host: $HOSTNAME
+              Time: $(date)
 
-            EOF
-          '';
-        in
-        "${notifier} %i";
+              === Full status (last 1000 lines) ===
+              $(systemctl status -n 1000 "$UNIT")
+              EOF
+            '';
+          in
+          "${notifier} %i";
+      };
     };
   };
 }
