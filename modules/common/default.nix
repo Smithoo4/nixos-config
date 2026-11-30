@@ -15,9 +15,6 @@
     ./abuseipdb-report.nix
   ];
 
-  # Notifications
-  my.notify.enable = true;
-
   # zram
   zramSwap.enable = true;
 
@@ -62,5 +59,19 @@
   environment.systemPackages = with pkgs; [
     git
   ];
+
+  # Security
+  my.security.fail2ban = {
+    enable = true;
+    ignoreIP = [
+      "127.0.0.1/8"
+      "::1"
+      "192.168.0.0/24"
+    ];
+  };
+  my.security.abuseipdb.report.enable = true;
+
+  # Notifications
+  my.notify.enable = true;
 
 }

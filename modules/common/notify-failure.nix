@@ -30,6 +30,7 @@
 
               === Full status (last 1000 lines) ===
               $(systemctl status -n 1000 "$UNIT")
+
               EOF
             '';
           in

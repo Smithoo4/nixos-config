@@ -1,35 +1,51 @@
-{ config, pkgs, ... }:
-
 {
-  sops.secrets.abuseipdb-apikey = { };
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.my.security.abuseipdb.report.enable =
+    lib.mkEnableOption "reporting banned IPs to AbuseIPDB (fail2ban action)";
 
-  environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
-    [Definition]
-    norestored = 1
+  config = lib.mkIf config.my.security.abuseipdb.report.enable {
+    assertions = [
+      {
+        assertion = config.my.security.fail2ban.enable;
+        message = "my.security.abuseipdb.report requires my.security.fail2ban.enable";
+      }
+    ];
 
-    actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
-                lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
-                ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
-                  'https://api.abuseipdb.com/api/v2/report' \
-                  -H 'Accept: application/json' \
-                  -H "Key: $APIKEY" \
-                  --data-urlencode "comment=$lgm" \
-                  --data-urlencode 'ip=<ip>' \
-                  --data 'categories=<abuseipdb_category>'
+    sops.secrets.abuseipdb-apikey = { };
 
-    actionstart =
-    actionstop =
-    actioncheck =
-    actionunban =
+    environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
+      [Definition]
+      norestored = 1
 
-    [Init]
-    abuseipdb_category = 18
-  '';
+      actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
+                  lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
+                  ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
+                    'https://api.abuseipdb.com/api/v2/report' \
+                    -H 'Accept: application/json' \
+                    -H "Key: $APIKEY" \
+                    --data-urlencode "comment=$lgm" \
+                    --data-urlencode 'ip=<ip>' \
+                    --data 'categories=<abuseipdb_category>'
 
-  # Categories: 18 = Brute-Force, 22 = SSH
-  services.fail2ban.jails.sshd.settings = {
-    action = ''
-      %(action_)s
-                     abuseipdb-nixos[abuseipdb_category="18,22"]'';
+      actionstart =
+      actionstop =
+      actioncheck =
+      actionunban =
+
+      [Init]
+      abuseipdb_category = 18
+    '';
+
+    # Categories: 18 = Brute-Force, 22 = SSH
+    services.fail2ban.jails.sshd.settings = {
+      action = ''
+        %(action_)s
+                       abuseipdb-nixos[abuseipdb_category="18,22"]'';
+    };
   };
 }
