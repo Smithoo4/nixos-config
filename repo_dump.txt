@@ -133,7 +133,6 @@
             inputs.home-manager.nixosModules.home-manager
             self.nixosModules.default
             ./hosts/${hostname}
-            ./modules/common
           ];
         };
     in
@@ -495,80 +494,6 @@ result-*
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 }
 
-===== modules/common/auto-upgrade.nix =====
-{ config, lib, ... }:
-let
-  cfg = config.my.server.autoUpgrade;
-in
-{
-  options.my.server.autoUpgrade = {
-    enable = lib.mkEnableOption "daily unattended nixos-rebuild from GitHub";
-    allowReboot = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "Reboot automatically when an upgrade requires it (kernel, initrd, etc.).";
-    };
-  };
-
-  config = lib.mkIf cfg.enable {
-    # Auto upgrade
-    system.autoUpgrade = {
-      enable = true;
-      flake = "github:Smithoo4/nixos-config#${config.networking.hostName}";
-      flags = [
-        "--no-write-lock-file"
-        "-L"
-      ];
-      dates = "*-*-* 10:00:00 UTC";
-      randomizedDelaySec = "5min";
-      allowReboot = cfg.allowReboot;
-    };
-
-    # Notify root on failure
-    systemd.services.nixos-upgrade.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
-      "notify-failure@%n.service"
-    ];
-  };
-}
-
-===== modules/common/default.nix =====
-{
-  imports = [
-    ./openssh.nix
-    ./auto-upgrade.nix
-  ];
-}
-
-===== modules/common/openssh.nix =====
-{ config, lib, ... }:
-let
-  cfg = config.my.server.openssh;
-in
-{
-  options.my.server.openssh = {
-    enable = lib.mkEnableOption "OpenSSH server with key-only authentication";
-    allowUsers = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      description = "Users allowed to log in over SSH. Empty means no AllowUsers restriction.";
-    };
-  };
-
-  config = lib.mkIf cfg.enable {
-    # OpenSSH
-    services.openssh = {
-      enable = true;
-      openFirewall = true;
-      settings = {
-        PasswordAuthentication = false;
-        KbdInteractiveAuthentication = false;
-        PermitRootLogin = "no";
-        AllowUsers = lib.mkIf (cfg.allowUsers != [ ]) cfg.allowUsers;
-      };
-    };
-  };
-}
-
 ===== modules/nixos/core/base.nix =====
 { lib, pkgs, ... }:
 {
@@ -653,6 +578,7 @@ in
     ./core
     ./notify
     ./security
+    ./server
   ];
 }
 
@@ -1013,6 +939,80 @@ in
 
 # Watch bans in real time
 # journalctl -u fail2ban -f
+
+===== modules/nixos/server/auto-upgrade.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.server.autoUpgrade;
+in
+{
+  options.my.server.autoUpgrade = {
+    enable = lib.mkEnableOption "daily unattended nixos-rebuild from GitHub";
+    allowReboot = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Reboot automatically when an upgrade requires it (kernel, initrd, etc.).";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # Auto upgrade
+    system.autoUpgrade = {
+      enable = true;
+      flake = "github:Smithoo4/nixos-config#${config.networking.hostName}";
+      flags = [
+        "--no-write-lock-file"
+        "-L"
+      ];
+      dates = "*-*-* 10:00:00 UTC";
+      randomizedDelaySec = "5min";
+      allowReboot = cfg.allowReboot;
+    };
+
+    # Notify root on failure
+    systemd.services.nixos-upgrade.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
+  };
+}
+
+===== modules/nixos/server/default.nix =====
+{
+  imports = [
+    ./openssh.nix
+    ./auto-upgrade.nix
+  ];
+}
+
+===== modules/nixos/server/openssh.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.server.openssh;
+in
+{
+  options.my.server.openssh = {
+    enable = lib.mkEnableOption "OpenSSH server with key-only authentication";
+    allowUsers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Users allowed to log in over SSH. Empty means no AllowUsers restriction.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # OpenSSH
+    services.openssh = {
+      enable = true;
+      openFirewall = true;
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+        PermitRootLogin = "no";
+        AllowUsers = lib.mkIf (cfg.allowUsers != [ ]) cfg.allowUsers;
+      };
+    };
+  };
+}
 
 ===== modules/reverse-proxy/acme.nix =====
 { config, lib, ... }:

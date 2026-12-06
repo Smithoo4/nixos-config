@@ -38,7 +38,6 @@
             inputs.home-manager.nixosModules.home-manager
             self.nixosModules.default
             ./hosts/${hostname}
-            ./modules/common
           ];
         };
     in

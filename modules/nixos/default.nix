@@ -3,5 +3,6 @@
     ./core
     ./notify
     ./security
+    ./server
   ];
 }
