@@ -40,6 +40,7 @@
     "::1"
     "192.168.0.0/24"
   ];
+
   my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.

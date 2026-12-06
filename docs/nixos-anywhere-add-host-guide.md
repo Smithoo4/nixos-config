@@ -56,6 +56,34 @@ reachable over SSH from the source machine and must be running one of:
 
 ---
 
+## Repository Layout
+
+A quick map of the repository, so the later sections make sense:
+
+```
+flake.nix                  # host list, mkHost, nixosModules.default
+hosts/<hostname>/          # default.nix, disko.nix, hardware-configuration.nix
+roles/server.nix           # turns on the server features (mkDefault)
+users/smithoo4/            # system user + Home Manager config
+modules/nixos/             # feature modules, all switched off until enabled
+  core/                    # shared by every host (nix, sops, base, home-manager)
+  notify/                  # msmtp + failure emails
+  security/                # fail2ban, AbuseIPDB report and blocklist
+  server/                  # openssh, auto-upgrade
+  reverse-proxy/           # Angie, ACME, test page, fail2ban jails
+  hardware/                # smartd (opt-in)
+modules/home/core.nix      # shared Home Manager settings
+secrets/                   # common.yaml, server.yaml, reverse-proxy.yaml
+docs/                      # this guide and templates
+```
+
+Every module under `modules/nixos/` is imported on every host through
+`self.nixosModules.default`, but each one only takes effect when its
+`my.*` option is enabled. A host chooses its features by importing a role
+(`roles/server.nix`) and setting options in its own `default.nix`.
+
+---
+
 ## Table of Contents
 
 1. [Prepare the Target Machine](#1-prepare-the-target-machine)
@@ -234,48 +262,39 @@ your cloned `nixos-config` repository.
 cd ~/nixos-config   # or wherever you have the repo cloned
 ```
 
+> **Note:** Nix flakes only see files that Git knows about. Any new file or
+> folder you create in this guide must be tracked before `nix flake check`
+> or the install can see it. Run `git add -N <path>` (or `git add <path>`)
+> after creating each one. Without it, Nix fails with
+> `Path '...' is not tracked by Git`.
+
 ### 3.1 Add the host to `flake.nix`
 
-Open `flake.nix` and add a new entry inside `nixosConfigurations`:
+Open `flake.nix` and add the hostname to the `hosts` list, one host per line:
 
 ```nix
-<hostname> = mkHost {
-  system = "x86_64-linux";
-  hostname = "<hostname>";
-  timezone = "America/Edmonton";
-};
+hosts = [
+  "oneohm"
+  "fiveohm"
+  "<hostname>"
+];
 ```
 
-Set `system` to match your target machine's architecture. Both `x86_64-linux`
-and `aarch64-linux` are supported. Adjust `timezone` as needed.
+That is the only change `flake.nix` needs. `mkHost` takes just the hostname
+and builds the system from these parts:
 
-The full `nixosConfigurations` block should look something like:
+- the Disko, sops-nix and Home Manager modules
+- `self.nixosModules.default`, which is every module under `modules/nixos/`
+- `hosts/<hostname>/`, the host's own configuration from Section 4
 
-```nix
-nixosConfigurations = {
-  oneohm = mkHost {
-    system = "x86_64-linux";
-    hostname = "oneohm";
-    timezone = "America/Edmonton";
-  };
+The hostname, time zone and CPU architecture are no longer arguments to
+`mkHost`. They are set in the host's `default.nix` (Section 4.2).
 
-  fiveohm = mkHost {
-    system = "aarch64-linux";
-    hostname = "fiveohm";
-    timezone = "America/Toronto";
-  };
+> **Note:** `mkHost` does **not** import a role or any users. The host's own
+> `default.nix` imports `roles/server.nix` and `users/smithoo4`.
 
-  <hostname> = mkHost {
-    system = "x86_64-linux";   # or "aarch64-linux" for ARM targets
-    hostname = "<hostname>";
-    timezone = "America/Edmonton";
-  };
-};
-```
-
-> **Note:** The `mkHost` function already imports `./modules/common` and
-> `./users/smithoo4` for every host. You do not need to add them in the
-> host's own `default.nix`.
+The `checks` output works out each host's architecture from
+`nixpkgs.hostPlatform`, so it needs no edits either.
 
 ---
 
@@ -289,30 +308,45 @@ mkdir -p hosts/<hostname>
 
 ### 4.2 `default.nix`
 
-Create `hosts/<hostname>/default.nix`. The bootloader configuration belongs
-in each host's `default.nix` since it is platform-specific.
+Create `hosts/<hostname>/default.nix`. It holds the host's identity, the role
+and users it imports, the bootloader (which is platform-specific), and any
+`my.*` options it sets.
 
 For a standard UEFI server:
 
 ```nix
 { self, ... }:
 {
-  # Bootloader (UEFI)
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 10;
-  boot.loader.efi.canTouchEfiVariables = true;
+  # System
+  networking.hostName = "<hostname>";
+  time.timeZone = "America/Edmonton";
+  nixpkgs.hostPlatform = "x86_64-linux"; # or "aarch64-linux" for ARM targets
 
   imports = [
     # Hardware
     ./hardware-configuration.nix
     ./disko.nix
 
-    # Users
-    # "${self}/users/…"
+    # Role
+    "${self}/roles/server.nix"
 
-    # Services
-    # "${self}/modules/…"
+    # Users
+    "${self}/users/smithoo4"
   ];
+
+  # Bootloader (UEFI)
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.systemd-boot.configurationLimit = 10;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  # Host settings
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+  my.security.fail2ban.ignoreIP = [
+    "127.0.0.1/8"
+    "::1"
+    # Add the LAN you reach this host from, e.g. "192.168.0.0/24"
+  ];
+  # my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "26.05";
@@ -327,9 +361,54 @@ For a standard UEFI server:
 > the bootloader section will differ. Do not include the `systemd-boot` lines
 > for those hosts.
 
-### 4.3 `disko.nix`
+> **WARNING:** Always set `my.server.openssh.allowUsers`. If the list is empty,
+> sshd does not apply an `AllowUsers` restriction, and any user with a valid
+> key can log in.
 
-For more complex layouts (RAID, LVM, ZFS, multiple disks), see the
+> **Note:** The locale defaults to `en_CA.UTF-8` from the core module. Set
+> `i18n.defaultLocale` in the host file to change it.
+
+### 4.3 What the role and options control
+
+`roles/server.nix` turns on the unattended, internet-facing defaults. It uses
+`lib.mkDefault`, so a host can override any of them without `mkForce`.
+
+| Option | Set by the server role | What it does |
+|---|---|---|
+| `my.notify.enable` | `true` | msmtp and the failure-notification email service |
+| `my.security.fail2ban.enable` | `true` | fail2ban with incremental ban times |
+| `my.security.abuseipdb.report.enable` | `true` | Reports banned IPs to AbuseIPDB |
+| `my.security.abuseipdb.blocklist.enable` | `true` | Daily AbuseIPDB blocklist in nftables |
+| `my.server.openssh.enable` | `true` | OpenSSH, key-only, firewall opened |
+| `my.server.autoUpgrade.enable` | `true` | Daily unattended `nixos-rebuild` from GitHub |
+| `my.server.autoUpgrade.allowReboot` | `true` | Reboot automatically when an upgrade needs it |
+
+Options a host sets itself:
+
+| Option | Purpose |
+|---|---|
+| `my.server.openssh.allowUsers` | Users allowed to SSH in (always set this) |
+| `my.security.fail2ban.ignoreIP` | Networks fail2ban never bans (defaults to loopback only) |
+| `my.reverseProxy.enable` | Angie reverse proxy with DuckDNS certificates |
+| `my.reverseProxy.domain` | Primary FQDN (defaults to `<hostname>.duckdns.org`) |
+| `my.reverseProxy.testPage.enable` | Hostname test page (defaults to on) |
+| `my.hardware.smartd.enable` | S.M.A.R.T. disk monitoring (off by default; for bare metal) |
+
+For example, to stop one server from rebooting itself:
+
+```nix
+my.server.autoUpgrade.allowReboot = false;
+```
+
+`my.reverseProxy.enable` has assertions: it requires fail2ban and AbuseIPDB
+reporting, so a reverse-proxy host needs the server role (or those options
+set by hand). `nix flake check` reports a clear message if one is missing.
+
+### 4.4 `disko.nix`
+
+Each host keeps its own `disko.nix`, so a host can use a different layout
+(RAID, LVM, ZFS, multiple disks) without affecting the others. For more
+complex layouts, see the
 [Disko examples](https://github.com/nix-community/disko/tree/master/example).
 
 The example below is a simple GPT layout with a 512 MB EFI partition and an
@@ -378,7 +457,7 @@ Create `hosts/<hostname>/disko.nix`:
 
 Replace `<DISK>` with the actual device path noted in Section 2.
 
-### 4.4 `hardware-configuration.nix` (placeholder)
+### 4.5 `hardware-configuration.nix` (placeholder)
 
 nixos-anywhere generates the real `hardware-configuration.nix` during the
 install and writes it back to your source machine. For now, copy the file from
@@ -390,6 +469,16 @@ cp hosts/oneohm/hardware-configuration.nix hosts/<hostname>/hardware-configurati
 
 nixos-anywhere will replace this file automatically during the install when you
 pass `--generate-hardware-config` (see [Section 8](#8-run-the-nixos-anywhere-install)).
+
+> **Note:** The platform comes from `nixpkgs.hostPlatform` in the host's
+> `default.nix` (Section 4.2), which overrides the placeholder's value. Copying
+> the x86_64 placeholder is therefore safe even for an ARM host.
+
+### 4.6 Track the new files
+
+```bash
+git add -N hosts/<hostname>
+```
 
 ---
 
@@ -419,9 +508,24 @@ in the next step.
 
 ## 6. Update `.sops.yaml` and Re-encrypt Secrets
 
+Secrets are split by who needs to decrypt them, not by topic. Each file has
+its own rule in `.sops.yaml`, so a host is only given the files it uses:
+
+| File | Contains | Add the host if it... |
+|---|---|---|
+| `secrets/common.yaml` | user password, msmtp password and alias | is any host (always add) |
+| `secrets/server.yaml` | AbuseIPDB API key | imports `roles/server.nix` |
+| `secrets/reverse-proxy.yaml` | DuckDNS token | sets `my.reverseProxy.enable = true` |
+
+> **WARNING:** A host that enables a feature must be able to decrypt that
+> feature's secrets file. If it cannot, activation fails with a sops error
+> (for example "failed to decrypt"). `nix flake check` cannot catch this,
+> because it does not look inside encrypted files.
+
 ### 6.1 Add the new host key to `.sops.yaml`
 
-Open `.sops.yaml` and add the new host's public key:
+Open `.sops.yaml`. Add the new host's public key under `keys:`, then add it to
+the rule for each file from the table above:
 
 ```yaml
 keys:
@@ -431,28 +535,50 @@ keys:
   - &<hostname> <PUBKEY>    # paste the PUBKEY from Section 5 here
 
 creation_rules:
-  - path_regex: secrets/.*\.yaml$
+  # Needed by every host
+  - path_regex: secrets/common\.yaml$
     key_groups:
       - age:
-        - *admin
-        - *oneohm
-        - *fiveohm
-        - *<hostname>     # add this line
+          - *admin
+          - *oneohm
+          - *fiveohm
+          - *<hostname>     # add this line
+
+  # Server hosts only
+  - path_regex: secrets/server\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+          - *<hostname>     # add if the host uses the server role
+
+  # Hosts running the reverse proxy
+  - path_regex: secrets/reverse-proxy\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+          - *<hostname>     # add if the host runs the reverse proxy
 ```
 
 Replace `<PUBKEY>` with the value printed in Section 5.
 
-### 6.2 Re-encrypt the secrets file
+### 6.2 Re-encrypt the secrets files
 
-Tell sops to re-encrypt `secrets.yaml` so the new host key is included.
+Tell sops to re-encrypt each file whose rule you changed, so the new host key is
+included:
 
 ```bash
-sops updatekeys secrets/secrets.yaml
+sops updatekeys secrets/common.yaml
+sops updatekeys secrets/server.yaml          # if you added the host to this rule
+sops updatekeys secrets/reverse-proxy.yaml   # if you added the host to this rule
 ```
 
 sops will show you the updated key list and ask for confirmation. Type `y` to
-proceed. After this command, the new host can decrypt the secrets file at boot
-using its own private key.
+proceed. After this, the new host can decrypt those files at boot using its own
+private key. Do not run `updatekeys` on a file you did not change.
 
 ---
 
@@ -467,7 +593,17 @@ git commit -m "hosts: add <hostname>"
 git push
 ```
 
-Verify GitHub received the push and the flake evaluates cleanly:
+Check that the flake evaluates before you rely on it:
+
+```bash
+nix flake check
+```
+
+On an x86_64 source machine this evaluates an aarch64 host but skips building
+it, which is enough to catch bad options, missing imports and failed
+assertions.
+
+Verify GitHub received the push:
 
 ```bash
 nix flake show github:Smithoo4/nixos-config --all-systems
@@ -574,9 +710,9 @@ git commit -m "hosts/<hostname>: add generated hardware-configuration"
 git push
 ```
 
-> **Note:** The auto-upgrade module (`modules/common/auto-upgrade.nix`) pulls
-> from GitHub on a schedule. Committing the hardware configuration ensures the
-> next automatic upgrade uses the correct file.
+> **Note:** The auto-upgrade module (`modules/nixos/server/auto-upgrade.nix`)
+> pulls from GitHub on a schedule. Committing the hardware configuration
+> ensures the next automatic upgrade uses the correct file.
 
 ### 9.2 SSH into the new host
 
@@ -595,7 +731,8 @@ ssh smithoo4@<TARGET-IP>
 
 Your SSH key should authenticate automatically with no password prompt. This
 works because your authorized key is declared in `users/smithoo4/default.nix`
-and was deployed as part of the install.
+and was deployed as part of the install. The login is only permitted because
+`my.server.openssh.allowUsers` in the host's `default.nix` lists `smithoo4`.
 
 ### 9.3 Verify the system is healthy
 
@@ -614,11 +751,13 @@ sudo journalctl -b --priority=warning
 Confirm sops-nix decrypted secrets successfully:
 
 ```bash
-sudo ls /run/secrets/
+sudo ls /run/secrets /run/secrets-for-users
 ```
 
-You should see the secrets listed in your configuration (e.g.
-`smithoo4-password`, etc.).
+A server with the reverse proxy should show `abuseipdb-apikey`,
+`duckdns-token`, `msmtp-password` and `msmtp-root-alias` in `/run/secrets`,
+and `smithoo4-password` in `/run/secrets-for-users`. A host without the reverse
+proxy will not have `duckdns-token`.
 
 Run a manual rebuild to confirm the host can pull and apply its configuration
 from GitHub:
@@ -718,4 +857,4 @@ automatically.
 
 ---
 
-**Version:** 2.5 | **Last Updated:** November 2026
+**Version:** 3.0 | **Last Updated:** December 2026
