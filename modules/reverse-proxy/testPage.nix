@@ -1,10 +1,12 @@
-{ config, pkgs, ... }:
-
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
-  domain = "${config.networking.hostName}.duckdns.org";
-
+  cfg = config.my.reverseProxy;
   testPageFile = ./html/random.html;
-
   webroot = pkgs.runCommand "nginx-test-page" { } ''
     mkdir -p $out
     substitute ${testPageFile} $out/index.html \
@@ -12,23 +14,23 @@ let
   '';
 in
 {
-  services.nginx.virtualHosts.${domain} = {
-    forceSSL = true;
-    enableACME = true;
-    acmeRoot = null;
-    http3 = true;
-    quic = true;
-
-    extraConfig = ''
-      add_header Alt-Svc 'h3=":443"; ma=86400' always;
-    '';
-
-    locations."/" = {
-      root = webroot;
-      index = "index.html";
+  config = lib.mkIf (cfg.enable && cfg.testPage.enable) {
+    services.nginx.virtualHosts.${cfg.domain} = {
+      forceSSL = true;
+      enableACME = true;
+      acmeRoot = null;
+      http3 = true;
+      quic = true;
       extraConfig = ''
-        limit_req zone=general burst=20 nodelay;
+        add_header Alt-Svc 'h3=":443"; ma=86400' always;
       '';
+      locations."/" = {
+        root = webroot;
+        index = "index.html";
+        extraConfig = ''
+          limit_req zone=general burst=20 nodelay;
+        '';
+      };
     };
   };
 }

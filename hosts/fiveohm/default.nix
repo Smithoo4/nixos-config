@@ -30,6 +30,9 @@
     "149.112.122.10"
   ];
 
+  # Services
+  my.reverseProxy.enable = true;
+
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
 }

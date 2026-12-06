@@ -20,6 +20,9 @@
   boot.loader.systemd-boot.configurationLimit = 10;
   boot.loader.efi.canTouchEfiVariables = true;
 
+  # Services
+  my.reverseProxy.enable = true;
+
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
 }

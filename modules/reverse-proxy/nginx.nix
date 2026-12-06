@@ -1,4 +1,9 @@
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   # Declaratively generate a self-signed "snake oil" certificate.
   snakeoilCert =
@@ -16,45 +21,46 @@ let
       '';
 in
 {
-  ## Nginx
-  services.nginx = {
-    enable = true;
-    package = pkgs.angie;
-    enableReload = true;
+  config = lib.mkIf config.my.reverseProxy.enable {
+    ## Nginx
+    services.nginx = {
+      enable = true;
+      package = pkgs.angie;
+      enableReload = true;
+      recommendedTlsSettings = true;
+      recommendedProxySettings = true;
+      recommendedGzipSettings = true;
+      recommendedOptimisation = true;
+      recommendedBrotliSettings = true;
+      clientMaxBodySize = "100m";
+      commonHttpConfig = ''
+        # Rate limiting zone — shared across all vhosts
+        limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+      '';
+    };
 
-    recommendedTlsSettings = true;
-    recommendedProxySettings = true;
-    recommendedGzipSettings = true;
-    recommendedOptimisation = true;
-    recommendedBrotliSettings = true;
+    systemd.services.nginx.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
 
-    clientMaxBodySize = "100m";
-    commonHttpConfig = ''
-      # Rate limiting zone — shared across all vhosts
-      limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
-    '';
+    ## Catch-all: drop ALL unmatched traffic (HTTP + HTTPS) → 444
+    services.nginx.virtualHosts."_" = {
+      default = true;
+      addSSL = true;
+      sslCertificate = "${snakeoilCert}/cert.pem";
+      sslCertificateKey = "${snakeoilCert}/key.pem";
+      extraConfig = ''
+        access_log /var/log/nginx/catchall.access.log;
+        error_log  /var/log/nginx/catchall.error.log;
+        return 444;
+      '';
+    };
+
+    ## Firewall (IPv4 + IPv6)
+    networking.firewall.allowedTCPPorts = [
+      80
+      443
+    ];
+    networking.firewall.allowedUDPPorts = [ 443 ];
   };
-
-  systemd.services.nginx.unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-
-  ## Catch-all: drop ALL unmatched traffic (HTTP + HTTPS) → 444
-  services.nginx.virtualHosts."_" = {
-    default = true;
-    addSSL = true;
-    sslCertificate = "${snakeoilCert}/cert.pem";
-    sslCertificateKey = "${snakeoilCert}/key.pem";
-
-    extraConfig = ''
-      access_log /var/log/nginx/catchall.access.log;
-      error_log  /var/log/nginx/catchall.error.log;
-      return 444;
-    '';
-  };
-
-  ## Firewall (IPv4 + IPv6)
-  networking.firewall.allowedTCPPorts = [
-    80
-    443
-  ];
-  networking.firewall.allowedUDPPorts = [ 443 ];
 }

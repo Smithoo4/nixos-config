@@ -278,6 +278,9 @@ result-*
     "149.112.122.10"
   ];
 
+  # Services
+  my.reverseProxy.enable = true;
+
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
 }
@@ -381,6 +384,9 @@ result-*
   boot.loader.systemd-boot.enable = true;
   boot.loader.systemd-boot.configurationLimit = 10;
   boot.loader.efi.canTouchEfiVariables = true;
+
+  # Services
+  my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
@@ -975,40 +981,45 @@ in
 
 ===== modules/reverse-proxy/acme.nix =====
 { config, lib, ... }:
-
 {
-  # Sops secrets
-  sops.secrets.duckdns-token = { };
-  sops.templates."acme-duckdns-env" = {
-    content = ''
-      DUCKDNS_TOKEN=${config.sops.placeholder.duckdns-token}
-    '';
-  };
+  config = lib.mkIf config.my.reverseProxy.enable {
+    # Sops secrets
+    sops.secrets.duckdns-token = { };
 
-  # ACME — DNS-01 via DuckDNS (lego)
-  security.acme = {
-    acceptTerms = true;
-    defaults = {
-      email = "smith_oo4@shaw.ca";
-      #Staging for testing — comment out for production
-      # server = "https://acme-staging-v02.api.letsencrypt.org/directory";
-      dnsProvider = "duckdns";
-      dnsResolver = "8.8.8.8:53,1.1.1.1:53";
-      environmentFile = config.sops.templates."acme-duckdns-env".path;
+    sops.templates."acme-duckdns-env" = {
+      content = ''
+        DUCKDNS_TOKEN=${config.sops.placeholder.duckdns-token}
+      '';
     };
-  };
 
-  # Email root if any certificate renewal fails
-  systemd.services = lib.mapAttrs' (
-    cert: _:
-    lib.nameValuePair "acme-order-renew-${cert}" {
-      unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-    }
-  ) config.security.acme.certs;
+    # ACME — DNS-01 via DuckDNS (lego)
+    security.acme = {
+      acceptTerms = true;
+      defaults = {
+        email = "smith_oo4@shaw.ca";
+        # Staging for testing — comment out for production
+        # server = "https://acme-staging-v02.api.letsencrypt.org/directory";
+        dnsProvider = "duckdns";
+        dnsResolver = "8.8.8.8:53,1.1.1.1:53";
+        environmentFile = config.sops.templates."acme-duckdns-env".path;
+      };
+    };
+
+    # Email root if any certificate renewal fails
+    systemd.services = lib.mapAttrs' (
+      cert: _:
+      lib.nameValuePair "acme-order-renew-${cert}" {
+        unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
+      }
+    ) config.security.acme.certs;
+  };
 }
 
 ===== modules/reverse-proxy/default.nix =====
-{ ... }:
+{ config, lib, ... }:
+let
+  cfg = config.my.reverseProxy;
+in
 {
   imports = [
     ./acme.nix
@@ -1016,6 +1027,33 @@ in
     ./testPage.nix
     ./fail2ban.nix
   ];
+
+  options.my.reverseProxy = {
+    enable = lib.mkEnableOption "Angie reverse proxy with DuckDNS ACME certificates";
+
+    domain = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.networking.hostName}.duckdns.org";
+      description = "Primary FQDN served by the reverse proxy.";
+    };
+
+    testPage.enable = lib.mkEnableOption "the hostname test page on the primary domain" // {
+      default = true;
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = config.my.security.fail2ban.enable;
+        message = "my.reverseProxy requires my.security.fail2ban.enable";
+      }
+      {
+        assertion = config.my.security.abuseipdb.report.enable;
+        message = "my.reverseProxy jails use the abuseipdb-nixos action, which requires my.security.abuseipdb.report.enable";
+      }
+    ];
+  };
 }
 
 ===== modules/reverse-proxy/example-virtualhost.nix =====
@@ -1056,79 +1094,80 @@ in
 }
 
 ===== modules/reverse-proxy/fail2ban.nix =====
-{ ... }:
+{ config, lib, ... }:
 {
-  ## Custom filter: match EVERY line in the catch-all access log.
-  ##
-  ## Since catchall.access.log ONLY receives traffic that hit the
-  ## default_server (no valid FQDN / unmatched Host header), every
-  ## single line is hostile — regardless of HTTP status code.
-  ## Assumes default nginx "combined" log format (not customised).
-  environment.etc."fail2ban/filter.d/nginx-catchall.conf".text = ''
-    [Definition]
-    failregex = ^<HOST>
-    ignoreregex =
-  '';
+  config = lib.mkIf config.my.reverseProxy.enable {
+    ## Custom filter: match EVERY line in the catch-all access log.
+    ##
+    ## Since catchall.access.log ONLY receives traffic that hit the
+    ## default_server (no valid FQDN / unmatched Host header), every
+    ## single line is hostile — regardless of HTTP status code.
+    ## Assumes default nginx "combined" log format (not customised).
+    environment.etc."fail2ban/filter.d/nginx-catchall.conf".text = ''
+      [Definition]
+      failregex = ^<HOST>
+      ignoreregex =
+    '';
 
-  ## Nginx fail2ban jails
-  ## Assumes services.fail2ban.enable = true in modules/common/fail2ban.nix
-  services.fail2ban.jails = {
-    ## Ban clients repeatedly hitting the catch-all (no valid FQDN)
-    nginx-catchall.settings = {
-      enabled = true;
-      filter = "nginx-catchall";
-      protocol = "tcp,udp";
-      port = "http,https";
-      logpath = "/var/log/nginx/catchall.access.log";
-      backend = "polling";
-      maxretry = 2;
-      # Categories: 14 = Port Scan, 19 = Bad Web Bot
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="14,19"]'';
-    };
+    ## Nginx fail2ban jails
+    services.fail2ban.jails = {
+      ## Ban clients repeatedly hitting the catch-all (no valid FQDN)
+      nginx-catchall.settings = {
+        enabled = true;
+        filter = "nginx-catchall";
+        protocol = "tcp,udp";
+        port = "http,https";
+        logpath = "/var/log/nginx/catchall.access.log";
+        backend = "polling";
+        maxretry = 2;
+        # Categories: 14 = Port Scan, 19 = Bad Web Bot
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="14,19"]'';
+      };
 
-    ## Ban bots probing common exploit paths on real vhosts
-    nginx-botsearch.settings = {
-      enabled = true;
-      filter = "nginx-botsearch";
-      protocol = "tcp,udp";
-      port = "http,https";
-      logpath = "/var/log/nginx/access.log";
-      backend = "polling";
-      # Categories: 21 = Web App Attack, 19 = Bad Web Bot
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="21,19"]'';
-    };
+      ## Ban bots probing common exploit paths on real vhosts
+      nginx-botsearch.settings = {
+        enabled = true;
+        filter = "nginx-botsearch";
+        protocol = "tcp,udp";
+        port = "http,https";
+        logpath = "/var/log/nginx/access.log";
+        backend = "polling";
+        # Categories: 21 = Web App Attack, 19 = Bad Web Bot
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="21,19"]'';
+      };
 
-    ## Ban clients sending malformed/garbage requests to real vhosts
-    nginx-bad-request.settings = {
-      enabled = true;
-      filter = "nginx-bad-request";
-      protocol = "tcp,udp";
-      port = "http,https";
-      logpath = "/var/log/nginx/access.log";
-      backend = "polling";
-      # Categories: 19 = Bad Web Bot, 15 = Hacking
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="19,15"]'';
-    };
+      ## Ban clients sending malformed/garbage requests to real vhosts
+      nginx-bad-request.settings = {
+        enabled = true;
+        filter = "nginx-bad-request";
+        protocol = "tcp,udp";
+        port = "http,https";
+        logpath = "/var/log/nginx/access.log";
+        backend = "polling";
+        # Categories: 19 = Bad Web Bot, 15 = Hacking
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="19,15"]'';
+      };
 
-    ## Ban clients that repeatedly hit rate limits on real vhosts
-    nginx-limit-req.settings = {
-      enabled = true;
-      filter = "nginx-limit-req";
-      protocol = "tcp,udp";
-      port = "http,https";
-      backend = "systemd";
-      journalmatch = "_SYSTEMD_UNIT=nginx.service";
-      maxretry = 5;
-      # Categories: 19 = Bad Web Bot
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="19"]'';
+      ## Ban clients that repeatedly hit rate limits on real vhosts
+      nginx-limit-req.settings = {
+        enabled = true;
+        filter = "nginx-limit-req";
+        protocol = "tcp,udp";
+        port = "http,https";
+        backend = "systemd";
+        journalmatch = "_SYSTEMD_UNIT=nginx.service";
+        maxretry = 5;
+        # Categories: 19 = Bad Web Bot
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="19"]'';
+      };
     };
   };
 }
@@ -1529,7 +1568,12 @@ in
 </html>
 
 ===== modules/reverse-proxy/nginx.nix =====
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   # Declaratively generate a self-signed "snake oil" certificate.
   snakeoilCert =
@@ -1547,57 +1591,60 @@ let
       '';
 in
 {
-  ## Nginx
-  services.nginx = {
-    enable = true;
-    package = pkgs.angie;
-    enableReload = true;
+  config = lib.mkIf config.my.reverseProxy.enable {
+    ## Nginx
+    services.nginx = {
+      enable = true;
+      package = pkgs.angie;
+      enableReload = true;
+      recommendedTlsSettings = true;
+      recommendedProxySettings = true;
+      recommendedGzipSettings = true;
+      recommendedOptimisation = true;
+      recommendedBrotliSettings = true;
+      clientMaxBodySize = "100m";
+      commonHttpConfig = ''
+        # Rate limiting zone — shared across all vhosts
+        limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+      '';
+    };
 
-    recommendedTlsSettings = true;
-    recommendedProxySettings = true;
-    recommendedGzipSettings = true;
-    recommendedOptimisation = true;
-    recommendedBrotliSettings = true;
+    systemd.services.nginx.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
 
-    clientMaxBodySize = "100m";
-    commonHttpConfig = ''
-      # Rate limiting zone — shared across all vhosts
-      limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
-    '';
+    ## Catch-all: drop ALL unmatched traffic (HTTP + HTTPS) → 444
+    services.nginx.virtualHosts."_" = {
+      default = true;
+      addSSL = true;
+      sslCertificate = "${snakeoilCert}/cert.pem";
+      sslCertificateKey = "${snakeoilCert}/key.pem";
+      extraConfig = ''
+        access_log /var/log/nginx/catchall.access.log;
+        error_log  /var/log/nginx/catchall.error.log;
+        return 444;
+      '';
+    };
+
+    ## Firewall (IPv4 + IPv6)
+    networking.firewall.allowedTCPPorts = [
+      80
+      443
+    ];
+    networking.firewall.allowedUDPPorts = [ 443 ];
   };
-
-  systemd.services.nginx.unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-
-  ## Catch-all: drop ALL unmatched traffic (HTTP + HTTPS) → 444
-  services.nginx.virtualHosts."_" = {
-    default = true;
-    addSSL = true;
-    sslCertificate = "${snakeoilCert}/cert.pem";
-    sslCertificateKey = "${snakeoilCert}/key.pem";
-
-    extraConfig = ''
-      access_log /var/log/nginx/catchall.access.log;
-      error_log  /var/log/nginx/catchall.error.log;
-      return 444;
-    '';
-  };
-
-  ## Firewall (IPv4 + IPv6)
-  networking.firewall.allowedTCPPorts = [
-    80
-    443
-  ];
-  networking.firewall.allowedUDPPorts = [ 443 ];
 }
 
 ===== modules/reverse-proxy/testPage.nix =====
-{ config, pkgs, ... }:
-
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
-  domain = "${config.networking.hostName}.duckdns.org";
-
+  cfg = config.my.reverseProxy;
   testPageFile = ./html/random.html;
-
   webroot = pkgs.runCommand "nginx-test-page" { } ''
     mkdir -p $out
     substitute ${testPageFile} $out/index.html \
@@ -1605,23 +1652,23 @@ let
   '';
 in
 {
-  services.nginx.virtualHosts.${domain} = {
-    forceSSL = true;
-    enableACME = true;
-    acmeRoot = null;
-    http3 = true;
-    quic = true;
-
-    extraConfig = ''
-      add_header Alt-Svc 'h3=":443"; ma=86400' always;
-    '';
-
-    locations."/" = {
-      root = webroot;
-      index = "index.html";
+  config = lib.mkIf (cfg.enable && cfg.testPage.enable) {
+    services.nginx.virtualHosts.${cfg.domain} = {
+      forceSSL = true;
+      enableACME = true;
+      acmeRoot = null;
+      http3 = true;
+      quic = true;
       extraConfig = ''
-        limit_req zone=general burst=20 nodelay;
+        add_header Alt-Svc 'h3=":443"; ma=86400' always;
       '';
+      locations."/" = {
+        root = webroot;
+        index = "index.html";
+        extraConfig = ''
+          limit_req zone=general burst=20 nodelay;
+        '';
+      };
     };
   };
 }
