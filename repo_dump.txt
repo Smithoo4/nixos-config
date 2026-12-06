@@ -527,6 +527,27 @@ result-*
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 }
 
+===== modules/home/core.nix =====
+{ pkgs, ... }:
+{
+  # Shared CLI tools
+  home.packages = with pkgs; [
+    sops
+    age
+    htop
+    tree
+    wget
+    dig
+    openssl
+  ];
+
+  # Git (identity is set per user)
+  programs.git = {
+    enable = true;
+    settings.init.defaultBranch = "main";
+  };
+}
+
 ===== modules/nixos/core/base.nix =====
 { lib, pkgs, ... }:
 {
@@ -2595,7 +2616,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
     - [ ] Move `example-virtualhost.nix` to `docs/templates/`
     - [ ] Move guides into `docs/`
-    - [ ] Move `AllowUsers` from the user module into `openssh.nix`
+    - [ ] Decide where `AllowUsers` lives: currently set per host via `my.server.openssh.allowUsers`; leaning toward setting it in the user module
 - [ ] Wiring & host composition
     - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
     - [ ] Import all modules unconditionally via `modules/nixos/default.nix`
@@ -2798,33 +2819,17 @@ creation_rules:
   };
 
   # Home-manager
-  home-manager.users.smithoo4 = import ./home-manager.nix;
+  home-manager.users.smithoo4 = import ./home.nix;
 }
 
-===== users/smithoo4/home-manager.nix =====
-{ pkgs, ... }:
+===== users/smithoo4/home.nix =====
 {
-  # User Packages
-  home.packages = with pkgs; [
-    sops
-    age
-    htop
-    tree
-    wget
-    dig
-    openssl
-  ];
+  imports = [ ../../modules/home/core.nix ];
 
-  # Git
-  programs.git = {
-    enable = true;
-    settings = {
-      user = {
-        name = "smithoo4";
-        email = "13087392+Smithoo4@users.noreply.github.com";
-      };
-      init.defaultBranch = "main";
-    };
+  # Git identity
+  programs.git.settings.user = {
+    name = "smithoo4";
+    email = "13087392+Smithoo4@users.noreply.github.com";
   };
 
   home.stateVersion = "25.11";

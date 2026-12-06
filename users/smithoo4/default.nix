@@ -17,5 +17,5 @@
   };
 
   # Home-manager
-  home-manager.users.smithoo4 = import ./home-manager.nix;
+  home-manager.users.smithoo4 = import ./home.nix;
 }

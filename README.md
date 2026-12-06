@@ -137,7 +137,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
     - [ ] Move `example-virtualhost.nix` to `docs/templates/`
     - [ ] Move guides into `docs/`
-    - [ ] Move `AllowUsers` from the user module into `openssh.nix`
+    - [ ] Decide where `AllowUsers` lives: currently set per host via `my.server.openssh.allowUsers`; leaning toward setting it in the user module
 - [ ] Wiring & host composition
     - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
     - [ ] Import all modules unconditionally via `modules/nixos/default.nix`
