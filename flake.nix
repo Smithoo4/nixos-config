@@ -23,47 +23,29 @@
   outputs =
     { self, nixpkgs, ... }@inputs:
     let
+      hosts = [
+        "oneohm"
+        "fiveohm"
+      ];
+
       mkHost =
-        {
-          system,
-          hostname,
-          timezone ? "America/Edmonton",
-        }:
+        hostname:
         nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            inherit
-              inputs
-              self
-              hostname
-              timezone
-              ;
-          };
+          specialArgs = { inherit inputs self; };
           modules = [
             inputs.disko.nixosModules.disko
             inputs.sops-nix.nixosModules.sops
             inputs.home-manager.nixosModules.home-manager
+            self.nixosModules.default
             ./hosts/${hostname}
-            ./modules/common
-            ./users/smithoo4
           ];
         };
     in
     {
-      nixosConfigurations = {
+      nixosModules.default = import ./modules/nixos;
 
-        oneohm = mkHost {
-          system = "x86_64-linux";
-          hostname = "oneohm";
-          timezone = "America/Edmonton";
-        };
+      nixosConfigurations = nixpkgs.lib.genAttrs hosts mkHost;
 
-        fiveohm = mkHost {
-          system = "aarch64-linux";
-          hostname = "fiveohm";
-          timezone = "America/Toronto";
-        };
-      };
       checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
         system:
         nixpkgs.lib.mapAttrs (_: cfg: cfg.config.system.build.toplevel) (

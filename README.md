@@ -124,49 +124,42 @@ Thanks to everyone contributing to upstream development and NixOS support — th
   
 ### Phase 4: Deployment & Documentation
 - [X] Store configuration exclusively in GitHub (no local persistence)
-- [X] Comprehensive deployment tutorial: [Adding a New Host with nixos-anywhere](https://github.com/Smithoo4/nixos-config/blob/main/nixos-anywhere-add-host-guide.md)
+- [X] Comprehensive deployment tutorial: [Adding a New Host with nixos-anywhere](https://github.com/Smithoo4/nixos-config/blob/main/docs/nixos-anywhere-add-host-guide.md)
     - [X] Install second host (`fourohm`) pulling config from GitHub
     - [X] Evaluate [nixos-anywhere](https://github.com/nix-community/nixos-anywhere)
     - [X] Cover installing on raspberry pi 4
     - [X] Cover installing on an oracle arm VPS
 
 ### Phase 5: Refactor Configuration Layout Based on Lessons Learned
-- [ ] Repository structure & module organization
-    - [ ] Reorganize `modules/` into layers: `core`, `notify`, `server`, `security`, `reverse-proxy`, `hardware`
-    - [ ] Split `modules/common` into a true shared core and server-specific modules
-    - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
-    - [ ] Move `example-virtualhost.nix` to `docs/templates/`
-    - [ ] Move guides into `docs/`
-    - [ ] Extract the shared UEFI bootloader config into a `hardware` module
-    - [ ] Create a shared `disko` layout with the disk device set per host
-    - [ ] Move `AllowUsers` from the user module into `openssh.nix`
-- [ ] Wiring & host composition
-    - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
-    - [ ] Import all modules unconditionally via `modules/nixos/default.nix`
-    - [ ] Expose a `nixosModules.default` flake output
-    - [ ] Simplify `mkHost`: drop the `system`, `hostname` and `timezone` arguments and set them in the host files
-    - [ ] Set `nixpkgs.hostPlatform` explicitly in each host
-    - [ ] Add `roles/server.nix` using `lib.mkDefault`
-    - [ ] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
-    - [ ] Make the fail2ban `ignoreIP` list a per-host option
-    - [ ] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
+- [x] Repository structure & module organization
+    - [x] Reorganize `modules/` into layers: `core`, `notify`, `server`, `security`, `reverse-proxy`, `hardware`
+    - [x] Split `modules/common` into a true shared core and server-specific modules
+    - [x] Move `smartd.nix` into `hardware/` as an opt-in option
+    - [x] Move `example-virtualhost.nix` to `docs/templates/`
+    - [x] Move guides into `docs/`
+    - [ ] Decide where `AllowUsers` lives: currently set per host via `my.server.openssh.allowUsers`; leaning toward setting it in the user module
+- [x] Wiring & host composition
+    - [x] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
+    - [x] Import all modules unconditionally via `modules/nixos/default.nix`
+    - [x] Expose a `nixosModules.default` flake output
+    - [x] Simplify `mkHost`: drop the `system`, `hostname` and `timezone` arguments and set them in the host files
+    - [x] Set `nixpkgs.hostPlatform` explicitly in each host
+    - [x] Add `roles/server.nix` using `lib.mkDefault`
+    - [x] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
+    - [x] Make the fail2ban `ignoreIP` list a per-host option
+    - [x] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
 - [ ] Desktop & server coexistence
     - [ ] Add `roles/desktop.nix` (no fail2ban/AbuseIPDB, no unattended reboots, SSH off or LAN-only)
-    - [ ] Split Home Manager into `modules/home/core.nix` and `modules/home/desktop.nix`
+    - [ ] Add `modules/home/desktop.nix` (`modules/home/core.nix` is done)
     - [ ] Decide whether `users.mutableUsers = false` stays in core
-- [ ] Secrets management
-    - [ ] Split `secrets.yaml` into `common.yaml`, `server.yaml` and `reverse-proxy.yaml` (plus `hosts/<host>.yaml` as needed)
-    - [ ] Update `.sops.yaml` `creation_rules` for each recipient group
-    - [ ] Set `sopsFile` for each secret inside its module's `mkIf` block
-    - [ ] Run `sops updatekeys` on each secrets file
-- [ ] Formatting & cleanup
-    - [ ] Use kebab-case file names (e.g. `testPage.nix` → `test-page.nix`)
-    - [ ] Use one consistent section-comment style
-    - [ ] Move the trailing comments in `fail2ban.nix` to the file header or docs
-    - [ ] Add a `formatter` output for `nix fmt`
-- [ ] Documentation & validation
-    - [ ] Update the add-host guide for the new `mkHost`, roles and secrets layout
-    - [ ] Validate with `nix flake check` after each step
+- [x] Secrets management
+    - [x] Split `secrets.yaml` into `common.yaml`, `server.yaml` and `reverse-proxy.yaml`
+    - [x] Update `.sops.yaml` `creation_rules` for each recipient group
+    - [x] Set `sopsFile` for each secret inside its module's `mkIf` block
+    - [ ] Run `sops updatekeys` when a new host key (e.g. the desktop) is added
+- [x] Documentation & validation
+    - [x] Update the add-host guide for the new `mkHost`, roles and secrets layout
+    - [x] Validate with `nix flake check` after each step
 
 ### Phase 6: Authentication & SSO
 *Goal: Evaluate alternatives to Authelia + lldap.*

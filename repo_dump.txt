@@ -1,3 +1,40 @@
+===== docs/templates/example-virtualhost.nix =====
+# ┌─────────────────────────────────────────────────────────────────┐
+# │  REFERENCE ONLY — This file is NOT imported in default.nix.    │
+# │  Copy and adapt for new services.                              │
+# └─────────────────────────────────────────────────────────────────┘
+
+{ config, ... }:
+
+let
+  domain = "blog.${config.networking.hostName}.duckdns.org";
+in
+{
+  services.nginx.virtualHosts.${domain} = {
+    forceSSL = true;
+    enableACME = true;
+    acmeRoot = null;
+    http3 = true;
+    quic = true;
+
+    extraConfig = ''
+      add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    '';
+
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:8080";
+      extraConfig = ''
+        limit_req zone=general burst=20 nodelay;
+      '';
+    };
+
+    # Override clientMaxBodySize for file-heavy services
+    # locations."/upload".extraConfig = ''
+    #   client_max_body_size 2g;
+    # '';
+  };
+}
+
 ===== flake.lock =====
 {
   "nodes": {
@@ -45,11 +82,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795745122,
-        "narHash": "sha256-Gja9/QSid9d+cZFxkfouWo1V75Sm04sSFXQ9ZpwERXs=",
+        "lastModified": 1795963614,
+        "narHash": "sha256-n1a5xx+EsopmJXtW7iCKm/ZdWxndx4FJT8ZFpGbvkXo=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "2ced669bc364aaadc953d5891c0d3edb6f521a00",
+        "rev": "9aa1957a97793db1ac0df0b9f6a9d1da286a24f9",
         "type": "github"
       },
       "original": {
@@ -118,47 +155,29 @@
   outputs =
     { self, nixpkgs, ... }@inputs:
     let
+      hosts = [
+        "oneohm"
+        "fiveohm"
+      ];
+
       mkHost =
-        {
-          system,
-          hostname,
-          timezone ? "America/Edmonton",
-        }:
+        hostname:
         nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            inherit
-              inputs
-              self
-              hostname
-              timezone
-              ;
-          };
+          specialArgs = { inherit inputs self; };
           modules = [
             inputs.disko.nixosModules.disko
             inputs.sops-nix.nixosModules.sops
             inputs.home-manager.nixosModules.home-manager
+            self.nixosModules.default
             ./hosts/${hostname}
-            ./modules/common
-            ./users/smithoo4
           ];
         };
     in
     {
-      nixosConfigurations = {
+      nixosModules.default = import ./modules/nixos;
 
-        oneohm = mkHost {
-          system = "x86_64-linux";
-          hostname = "oneohm";
-          timezone = "America/Edmonton";
-        };
+      nixosConfigurations = nixpkgs.lib.genAttrs hosts mkHost;
 
-        fiveohm = mkHost {
-          system = "aarch64-linux";
-          hostname = "fiveohm";
-          timezone = "America/Toronto";
-        };
-      };
       checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
         system:
         nixpkgs.lib.mapAttrs (_: cfg: cfg.config.system.build.toplevel) (
@@ -268,31 +287,48 @@ result-*
 ===== hosts/fiveohm/default.nix =====
 { self, ... }:
 {
-  # Bootloader (UEFI — Oracle ARM A1)
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 10;
-  boot.loader.efi.canTouchEfiVariables = true;
-
-  # OCI: force predictable interface name (eth0) regardless of kernel enumeration order
-  boot.kernelParams = [ "net.ifnames=0" ];
-
-  # OCI: set nameservers explicitly — DHCP-provided DNS is unreliable on NixOS VPS installs
-  networking.nameservers = [
-    "149.112.121.10"
-    "149.112.122.10"
-  ];
+  # System
+  networking.hostName = "fiveohm";
+  time.timeZone = "America/Toronto";
+  nixpkgs.hostPlatform = "aarch64-linux";
 
   imports = [
     # Hardware
     ./hardware-configuration.nix
     ./disko.nix
 
-    # Users
-    # "${self}/users/…"
+    # Role
+    "${self}/roles/server.nix"
 
-    # Services
-    "${self}/modules/reverse-proxy"
+    # Users
+    "${self}/users/smithoo4"
+
   ];
+
+  # Bootloader (UEFI — Oracle ARM A1)
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.systemd-boot.configurationLimit = 10;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  # Oracle Cloud (OCI)
+  # Force predictable interface name (eth0) regardless of kernel enumeration order
+  boot.kernelParams = [ "net.ifnames=0" ];
+
+  # Set nameservers explicitly — DHCP-provided DNS is unreliable on NixOS VPS installs
+  networking.nameservers = [
+    "149.112.121.10"
+    "149.112.122.10"
+  ];
+
+  # Host settings
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+  my.security.fail2ban.ignoreIP = [
+    "127.0.0.1/8"
+    "::1"
+    "192.168.0.0/24"
+  ];
+
+  my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
@@ -378,23 +414,38 @@ result-*
 ===== hosts/oneohm/default.nix =====
 { self, ... }:
 {
+  # System
+  networking.hostName = "oneohm";
+  time.timeZone = "America/Edmonton";
+  nixpkgs.hostPlatform = "x86_64-linux";
+
+  imports = [
+    # Hardware
+    ./hardware-configuration.nix
+    ./disko.nix
+
+    # Role
+    "${self}/roles/server.nix"
+
+    # Users
+    "${self}/users/smithoo4"
+
+  ];
+
   # Bootloader (UEFI)
   boot.loader.systemd-boot.enable = true;
   boot.loader.systemd-boot.configurationLimit = 10;
   boot.loader.efi.canTouchEfiVariables = true;
 
-  imports = [
-
-    # Hardware
-    ./hardware-configuration.nix
-    ./disko.nix
-
-    # Users
-
-    # Services
-    "${self}/modules/reverse-proxy"
-
+  # Host settings
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+  my.security.fail2ban.ignoreIP = [
+    "127.0.0.1/8"
+    "::1"
+    "192.168.0.0/24"
   ];
+
+  my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
   system.stateVersion = "25.11";
@@ -478,240 +529,38 @@ result-*
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
 }
 
-===== modules/common/abuseipdb-blocklist.nix =====
+===== modules/home/core.nix =====
 { pkgs, ... }:
-let
-  # Blocklist: abuseipdb-s100-30d.ipv4
-  #   - 100% confidence score, 30-day window (~127k IPs)
-  #   - https://github.com/borestad/blocklist-abuseipdb
-  listUrl = "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-30d.ipv4";
-
-  stateDir = "/var/lib/abuseipdb-blocklist";
-  cacheFile = "${stateDir}/blocklist.nft";
-
-  updateScript = pkgs.writeShellScript "update-abuseipdb-blocklist" ''
-    set -euo pipefail
-    TABLE="blocklist"
-    SET="abuseipdb-v4"
-    TMPDIR=$(mktemp -d)
-    trap 'rm -rf "$TMPDIR"' EXIT
-    RAW="$TMPDIR/raw.txt"
-    LIST="$TMPDIR/list.txt"
-    SCRIPT="$TMPDIR/nft.conf"
-
-    echo "Downloading AbuseIPDB blocklist..."
-    ${pkgs.curl}/bin/curl -sSf --retry 3 --retry-delay 30 --max-time 120 \
-      -o "$RAW" "${listUrl}"
-
-    ${pkgs.gawk}/bin/awk '/^[0-9]/ { print $1 }' "$RAW" > "$LIST"
-    COUNT=$(wc -l < "$LIST")
-    if [ "$COUNT" -lt 1000 ]; then
-      echo "ERROR: only $COUNT IPs found (expected 1000+). Aborting." >&2
-      exit 1
-    fi
-
-    {
-      echo "flush set inet $TABLE $SET"
-      echo "add element inet $TABLE $SET {"
-      ${pkgs.gnused}/bin/sed 's/$/,/' "$LIST"
-      echo "}"
-    } > "$SCRIPT"
-
-    # Validate before replacing the cache
-    ${pkgs.nftables}/bin/nft -c -f "$SCRIPT"
-
-    # Atomic cache update
-    install -m 0600 "$SCRIPT" "${cacheFile}.tmp"
-    mv "${cacheFile}.tmp" "${cacheFile}"
-
-    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
-    echo "Done. $COUNT IPs loaded into inet $TABLE/$SET."
-  '';
-
-  restoreScript = pkgs.writeShellScript "restore-abuseipdb-blocklist" ''
-    set -euo pipefail
-    if [ ! -s "${cacheFile}" ]; then
-      echo "No cached blocklist yet; skipping."
-      exit 0
-    fi
-    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
-    echo "Restored cached AbuseIPDB blocklist."
-  '';
-in
 {
-  # ── nftables table: empty set + prerouting drop chain ──────────────
-  networking.nftables.tables.blocklist = {
-    family = "inet";
-    content = ''
-      set abuseipdb-v4 {
-        type ipv4_addr
-        flags interval
-      }
-      chain prerouting {
-        type filter hook prerouting priority raw; policy accept;
-        ip saddr @abuseipdb-v4 counter drop
-      }
-    '';
-  };
-
-  # ── Daily download: fetch, cache, load ─────────────────────────────
-  systemd.services.abuseipdb-blocklist = {
-    description = "Download and load AbuseIPDB blocklist into nftables";
-    after = [ "network-online.target" "nftables.service" ];
-    wants = [ "network-online.target" ];
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = updateScript;
-      StateDirectory = "abuseipdb-blocklist";
-      StateDirectoryMode = "0700";
-      PrivateTmp = true;
-      ProtectHome = true;
-    };
-    unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-  };
-
-  # ── Restore cached set whenever nftables restarts or reloads ───────
-  systemd.services.abuseipdb-blocklist-restore = {
-    description = "Restore cached AbuseIPDB blocklist after nftables (re)load";
-    after = [ "nftables.service" ];
-    partOf = [ "nftables.service" ];          # follow restarts
-    wantedBy = [ "nftables.service" "multi-user.target" ];
-    unitConfig.ReloadPropagatedFrom = "nftables.service"; # follow reloads
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;                 # required for ExecReload
-      ExecStart = restoreScript;
-      ExecReload = restoreScript;
-    };
-    unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-  };
-
-  # ── Daily timer ────────────────────────────────────────────────────
-  systemd.timers.abuseipdb-blocklist = {
-    description = "Daily AbuseIPDB blocklist update";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "04:30";
-      RandomizedDelaySec = "30min";
-      Persistent = true;
-    };
-  };
-}
-
-===== modules/common/abuseipdb-report.nix =====
-{ config, pkgs, ... }:
-
-{
-  sops.secrets.abuseipdb-apikey = { };
-
-  environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
-    [Definition]
-    norestored = 1
-
-    actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
-                lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
-                ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
-                  'https://api.abuseipdb.com/api/v2/report' \
-                  -H 'Accept: application/json' \
-                  -H "Key: $APIKEY" \
-                  --data-urlencode "comment=$lgm" \
-                  --data-urlencode 'ip=<ip>' \
-                  --data 'categories=<abuseipdb_category>'
-
-    actionstart =
-    actionstop =
-    actioncheck =
-    actionunban =
-
-    [Init]
-    abuseipdb_category = 18
-  '';
-
-  # Categories: 18 = Brute-Force, 22 = SSH
-  services.fail2ban.jails.sshd.settings = {
-    action = ''
-      %(action_)s
-                     abuseipdb-nixos[abuseipdb_category="18,22"]'';
-  };
-}
-
-===== modules/common/auto-upgrade.nix =====
-{ config, ... }:
-{
-  # Auto upgrade
-  system.autoUpgrade = {
-    enable = true;
-    flake = "github:Smithoo4/nixos-config#${config.networking.hostName}";
-    flags = [
-      "--no-write-lock-file"
-      "-L"
-    ];
-    dates = "*-*-* 10:00:00 UTC";
-    randomizedDelaySec = "5min";
-    allowReboot = true;
-  };
-
-  # Notify root on failure
-  systemd.services.nixos-upgrade = {
-    unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-  };
-}
-
-===== modules/common/default.nix =====
-{
-  pkgs,
-  self,
-  hostname,
-  timezone,
-  ...
-}:
-{
-  imports = [
-    ./openssh.nix
-    ./msmtp.nix
-    ./notify-failure.nix
-    ./auto-upgrade.nix
-    ./nix-maintenance.nix
-    ./fail2ban.nix
-    ./abuseipdb-blocklist.nix
-    ./abuseipdb-report.nix
+  # Shared CLI tools
+  home.packages = with pkgs; [
+    sops
+    age
+    htop
+    tree
+    wget
+    dig
+    openssl
   ];
+
+  # Git (identity is set per user)
+  programs.git = {
+    enable = true;
+    settings.init.defaultBranch = "main";
+  };
+}
+
+===== modules/nixos/core/base.nix =====
+{ lib, pkgs, ... }:
+{
+  # Locale (hosts set their own time zone)
+  i18n.defaultLocale = lib.mkDefault "en_CA.UTF-8";
 
   # zram
   zramSwap.enable = true;
 
-  # Hostname & locale
-  networking.hostName = hostname;
-  time.timeZone = timezone;
-  i18n.defaultLocale = "en_CA.UTF-8";
-
-  # Sops-nix
-  sops.defaultSopsFile = "${self}/secrets/secrets.yaml";
-  sops.defaultSopsFormat = "yaml";
-  sops.age.keyFile = "/var/lib/sops-nix/key.txt";
-
   # Users
   users.mutableUsers = false;
-
-  # Home-manager
-  home-manager.useGlobalPkgs = true;
-  home-manager.useUserPackages = true;
-
-  # Nix experimental features
-  nix.settings.experimental-features = [
-    "nix-command"
-    "flakes"
-  ];
-
-  # Nix Download Buffer
-  nix.settings.download-buffer-size = 268435456; # 256 MB
-
-  # Only wheel members can use the Nix daemon
-  nix.settings.allowed-users = [ "@wheel" ];
-
-  # Flake-only system: remove channels
-  nix.channel.enable = false;
 
   # Only wheel members can run sudo
   security.sudo.execWheelOnly = true;
@@ -727,89 +576,41 @@ in
   environment.systemPackages = with pkgs; [
     git
   ];
-
 }
 
-===== modules/common/fail2ban.nix =====
-{ ... }:
+===== modules/nixos/core/default.nix =====
 {
-  ## fail2ban — SSH protection is pre-configured by NixOS.
-  services.fail2ban = {
-    enable = true;
-    bantime = "24h";
-    bantime-increment = {
-      enable = true;
-      multipliers = "1 2 4 8 16 32 64";
-      maxtime = "168h";
-      overalljails = true;
-    };
-
-    ignoreIP = [
-      "127.0.0.1/8"
-      "::1"
-      "192.168.0.0/24"
-    ];
-  };
-  systemd.services.fail2ban.unitConfig.OnFailure = [ "notify-failure@%n.service" ];
+  imports = [
+    ./base.nix
+    ./home-manager.nix
+    ./nix.nix
+    ./sops.nix
+  ];
 }
 
-# Check fail2ban is running and SSH jail is active
-# sudo fail2ban-client status
-# sudo fail2ban-client status sshd
-
-# Check the nftables rules were created
-# sudo nft list sets inet f2b-table
-
-# Watch bans in real time
-# journalctl -u fail2ban -f
-
-===== modules/common/msmtp.nix =====
-{ config, ... }:
+===== modules/nixos/core/home-manager.nix =====
 {
-  # Sops-nix
-  sops.secrets.msmtp-password = { };
-  sops.secrets.msmtp-root-alias = { };
-  sops.templates."aliases" = {
-    content = ''
-      root: ${config.sops.placeholder.msmtp-root-alias}
-    '';
-  };
-
-  # msmtp
-  programs.msmtp = {
-    enable = true;
-    setSendmail = true;
-
-    defaults = {
-      tls = "on";
-      auth = "on";
-      tls_starttls = "on";
-      aliases = "/etc/aliases";
-    };
-
-    accounts.default = {
-      host = "mail.shaw.ca";
-      port = 587;
-      user = "smith_oo4";
-      from = "smith_oo4@shaw.ca";
-      domain = "shaw.ca";
-      passwordeval = "cat ${config.sops.secrets.msmtp-password.path}";
-    };
-  };
-
-  # Root mail alias
-  environment.etc."aliases".source = config.sops.templates."aliases".path;
+  home-manager.useGlobalPkgs = true;
+  home-manager.useUserPackages = true;
 }
 
-# NOTE: Rogers/Shaw SMTP in Canada is in flux and may be deprecated.
-# Using it for now, but plan to move to:
-#   - Gmail/Outlook with app password, or
-#   - Transactional service (SendGrid, SMTP2GO, Brevo, etc.)
-# Limitation: no owned domain, only free dynamic DNS.
-
-===== modules/common/nix-maintenance.nix =====
-{ ... }:
+===== modules/nixos/core/nix.nix =====
 {
+  # Nix experimental features
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
+
+  # Nix Download Buffer
+  nix.settings.download-buffer-size = 268435456; # 256 MB
+
+  # Only wheel members can use the Nix daemon
+  nix.settings.allowed-users = [ "@wheel" ];
+
+  # Flake-only system: remove channels
+  nix.channel.enable = false;
+
   # Nix maintenance
   nix.gc = {
     automatic = true;
@@ -819,217 +620,310 @@ in
   nix.optimise.automatic = true;
 }
 
-===== modules/common/notify-failure.nix =====
-{ config, pkgs, ... }:
-
+===== modules/nixos/core/sops.nix =====
+{ self, ... }:
 {
-  # Reusable failure notifier for any systemd service
-  systemd.services."notify-failure@" = {
-    description = "Email notification when a systemd service fails";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
-      ExecStart =
-        let
-          notifier = pkgs.writeShellScript "notify-failure" ''
-            UNIT="$1"
-            HOSTNAME="${config.networking.hostName}"
-
-            ${pkgs.msmtp}/bin/msmtp root <<EOF
-            To: root
-            Subject: [NixOS] Service $UNIT failed on $HOSTNAME
-
-            Service: $UNIT
-            Host: $HOSTNAME
-            Time: $(date)
-
-            === Full status (last 1000 lines) ===
-            $(systemctl status -n 1000 "$UNIT")
-
-            EOF
-          '';
-        in
-        "${notifier} %i";
-    };
-  };
+  sops.defaultSopsFile = "${self}/secrets/common.yaml";
+  sops.defaultSopsFormat = "yaml";
+  sops.age.keyFile = "/var/lib/sops-nix/key.txt";
 }
 
-===== modules/common/openssh.nix =====
-{ ... }:
+===== modules/nixos/default.nix =====
 {
-  # OpenSSH
-  services.openssh = {
-    enable = true;
-    openFirewall = true;
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      PermitRootLogin = "no";
-    };
-  };
+  imports = [
+    ./core
+    ./notify
+    ./security
+    ./server
+    ./reverse-proxy
+    ./hardware
+  ];
 }
 
-===== modules/reverse-proxy/acme.nix =====
+===== modules/nixos/hardware/default.nix =====
+{
+  imports = [
+    ./smartd.nix
+  ];
+}
+
+===== modules/nixos/hardware/smartd.nix =====
+# Currently not in use: I only have VMs and Pi SD cards running on servers,
+# but keeping it for future bare-metal development.
 { config, lib, ... }:
-
 {
-  # Sops secrets
-  sops.secrets.duckdns-token = { };
-  sops.templates."acme-duckdns-env" = {
-    content = ''
-      DUCKDNS_TOKEN=${config.sops.placeholder.duckdns-token}
-    '';
-  };
+  options.my.hardware.smartd.enable = lib.mkEnableOption "S.M.A.R.T. disk monitoring with mail alerts to root";
 
-  # ACME — DNS-01 via DuckDNS (lego)
-  security.acme = {
-    acceptTerms = true;
-    defaults = {
-      email = "smith_oo4@shaw.ca";
-      #Staging for testing — comment out for production
-      # server = "https://acme-staging-v02.api.letsencrypt.org/directory";
-      dnsProvider = "duckdns";
-      dnsResolver = "8.8.8.8:53,1.1.1.1:53";
-      environmentFile = config.sops.templates."acme-duckdns-env".path;
+  config = lib.mkIf config.my.hardware.smartd.enable {
+    services.smartd = {
+      enable = true;
+      defaults.monitored = "-a -o on -S on -W 4,45,50 -s (S/../.././02|L/../../6/03)";
+      notifications.mail = {
+        enable = true;
+        recipient = "root";
+      };
     };
   };
-
-  # Email root if any certificate renewal fails
-  systemd.services = lib.mapAttrs' (
-    cert: _:
-    lib.nameValuePair "acme-order-renew-${cert}" {
-      unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-    }
-  ) config.security.acme.certs;
 }
 
-===== modules/reverse-proxy/default.nix =====
-{ ... }:
+===== modules/nixos/notify/default.nix =====
+{
+  imports = [
+    ./msmtp.nix
+    ./notify-failure.nix
+  ];
+}
+
+===== modules/nixos/notify/msmtp.nix =====
+{ config, lib, ... }:
+{
+  config = lib.mkIf config.my.notify.enable {
+    # Sops-nix
+    sops.secrets.msmtp-password = { };
+    sops.secrets.msmtp-root-alias = { };
+
+    sops.templates."aliases" = {
+      content = ''
+        root: ${config.sops.placeholder.msmtp-root-alias}
+      '';
+    };
+
+    # msmtp
+    programs.msmtp = {
+      enable = true;
+      setSendmail = true;
+      defaults = {
+        tls = "on";
+        auth = "on";
+        tls_starttls = "on";
+        aliases = "/etc/aliases";
+      };
+      accounts.default = {
+        host = "mail.shaw.ca";
+        port = 587;
+        user = "smith_oo4";
+        from = "smith_oo4@shaw.ca";
+        domain = "shaw.ca";
+        passwordeval = "cat ${config.sops.secrets.msmtp-password.path}";
+      };
+    };
+
+    # Root mail alias
+    environment.etc."aliases".source = config.sops.templates."aliases".path;
+  };
+}
+
+# NOTE: Rogers/Shaw SMTP in Canada is in flux and may be deprecated.
+# Using it for now, but plan to move to:
+#   - Gmail/Outlook with app password, or
+#   - Transactional service (SendGrid, SMTP2GO, Brevo, etc.)
+# Limitation: no owned domain, only free dynamic DNS.
+
+===== modules/nixos/notify/notify-failure.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.my.notify.enable = lib.mkEnableOption "email notification when a systemd service fails (msmtp + notify-failure@)";
+
+  config = lib.mkIf config.my.notify.enable {
+    # Reusable failure notifier for any systemd service
+    systemd.services."notify-failure@" = {
+      description = "Email notification when a systemd service fails";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "root";
+        ExecStart =
+          let
+            notifier = pkgs.writeShellScript "notify-failure" ''
+              UNIT="$1"
+              HOSTNAME="${config.networking.hostName}"
+
+              ${pkgs.msmtp}/bin/msmtp root <<EOF
+              To: root
+              Subject: [NixOS] Service $UNIT failed on $HOSTNAME
+
+              Service: $UNIT
+              Host: $HOSTNAME
+              Time: $(date)
+
+              === Full status (last 1000 lines) ===
+              $(systemctl status -n 1000 "$UNIT")
+
+              EOF
+            '';
+          in
+          "${notifier} %i";
+      };
+    };
+  };
+}
+
+===== modules/nixos/reverse-proxy/acme.nix =====
+{
+  config,
+  lib,
+  self,
+  ...
+}:
+{
+  config = lib.mkIf config.my.reverseProxy.enable {
+    # Sops secrets
+    sops.secrets.duckdns-token.sopsFile = "${self}/secrets/reverse-proxy.yaml";
+
+    sops.templates."acme-duckdns-env" = {
+      content = ''
+        DUCKDNS_TOKEN=${config.sops.placeholder.duckdns-token}
+      '';
+    };
+
+    # ACME — DNS-01 via DuckDNS (lego)
+    security.acme = {
+      acceptTerms = true;
+      defaults = {
+        email = "smith_oo4@shaw.ca";
+        # Staging for testing — comment out for production
+        # server = "https://acme-staging-v02.api.letsencrypt.org/directory";
+        dnsProvider = "duckdns";
+        dnsResolver = "8.8.8.8:53,1.1.1.1:53";
+        environmentFile = config.sops.templates."acme-duckdns-env".path;
+      };
+    };
+
+    # Email root if any certificate renewal fails
+    systemd.services = lib.mapAttrs' (
+      cert: _:
+      lib.nameValuePair "acme-order-renew-${cert}" {
+        unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
+      }
+    ) config.security.acme.certs;
+  };
+}
+
+===== modules/nixos/reverse-proxy/default.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.reverseProxy;
+in
 {
   imports = [
     ./acme.nix
     ./nginx.nix
-    ./testPage.nix
+    ./test-page.nix
     ./fail2ban.nix
   ];
+
+  options.my.reverseProxy = {
+    enable = lib.mkEnableOption "Angie reverse proxy with DuckDNS ACME certificates";
+
+    domain = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.networking.hostName}.duckdns.org";
+      description = "Primary FQDN served by the reverse proxy.";
+    };
+
+    testPage.enable = lib.mkEnableOption "the hostname test page on the primary domain" // {
+      default = true;
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = config.my.security.fail2ban.enable;
+        message = "my.reverseProxy requires my.security.fail2ban.enable";
+      }
+      {
+        assertion = config.my.security.abuseipdb.report.enable;
+        message = "my.reverseProxy jails use the abuseipdb-nixos action, which requires my.security.abuseipdb.report.enable";
+      }
+    ];
+  };
 }
 
-===== modules/reverse-proxy/example-virtualhost.nix =====
-# ┌─────────────────────────────────────────────────────────────────┐
-# │  REFERENCE ONLY — This file is NOT imported in default.nix.    │
-# │  Copy and adapt for new services.                              │
-# └─────────────────────────────────────────────────────────────────┘
-
-{ config, ... }:
-
-let
-  domain = "blog.${config.networking.hostName}.duckdns.org";
-in
+===== modules/nixos/reverse-proxy/fail2ban.nix =====
+{ config, lib, ... }:
 {
-  services.nginx.virtualHosts.${domain} = {
-    forceSSL = true;
-    enableACME = true;
-    acmeRoot = null;
-    http3 = true;
-    quic = true;
-
-    extraConfig = ''
-      add_header Alt-Svc 'h3=":443"; ma=86400' always;
+  config = lib.mkIf config.my.reverseProxy.enable {
+    ## Custom filter: match EVERY line in the catch-all access log.
+    ##
+    ## Since catchall.access.log ONLY receives traffic that hit the
+    ## default_server (no valid FQDN / unmatched Host header), every
+    ## single line is hostile — regardless of HTTP status code.
+    ## Assumes default nginx "combined" log format (not customised).
+    environment.etc."fail2ban/filter.d/nginx-catchall.conf".text = ''
+      [Definition]
+      failregex = ^<HOST>
+      ignoreregex =
     '';
 
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:8080";
-      extraConfig = ''
-        limit_req zone=general burst=20 nodelay;
-      '';
-    };
+    ## Nginx fail2ban jails
+    services.fail2ban.jails = {
+      ## Ban clients repeatedly hitting the catch-all (no valid FQDN)
+      nginx-catchall.settings = {
+        enabled = true;
+        filter = "nginx-catchall";
+        protocol = "tcp,udp";
+        port = "http,https";
+        logpath = "/var/log/nginx/catchall.access.log";
+        backend = "polling";
+        maxretry = 2;
+        # Categories: 14 = Port Scan, 19 = Bad Web Bot
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="14,19"]'';
+      };
 
-    # Override clientMaxBodySize for file-heavy services
-    # locations."/upload".extraConfig = ''
-    #   client_max_body_size 2g;
-    # '';
-  };
-}
+      ## Ban bots probing common exploit paths on real vhosts
+      nginx-botsearch.settings = {
+        enabled = true;
+        filter = "nginx-botsearch";
+        protocol = "tcp,udp";
+        port = "http,https";
+        logpath = "/var/log/nginx/access.log";
+        backend = "polling";
+        # Categories: 21 = Web App Attack, 19 = Bad Web Bot
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="21,19"]'';
+      };
 
-===== modules/reverse-proxy/fail2ban.nix =====
-{ ... }:
-{
-  ## Custom filter: match EVERY line in the catch-all access log.
-  ##
-  ## Since catchall.access.log ONLY receives traffic that hit the
-  ## default_server (no valid FQDN / unmatched Host header), every
-  ## single line is hostile — regardless of HTTP status code.
-  ## Assumes default nginx "combined" log format (not customised).
-  environment.etc."fail2ban/filter.d/nginx-catchall.conf".text = ''
-    [Definition]
-    failregex = ^<HOST>
-    ignoreregex =
-  '';
+      ## Ban clients sending malformed/garbage requests to real vhosts
+      nginx-bad-request.settings = {
+        enabled = true;
+        filter = "nginx-bad-request";
+        protocol = "tcp,udp";
+        port = "http,https";
+        logpath = "/var/log/nginx/access.log";
+        backend = "polling";
+        # Categories: 19 = Bad Web Bot, 15 = Hacking
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="19,15"]'';
+      };
 
-  ## Nginx fail2ban jails
-  ## Assumes services.fail2ban.enable = true in modules/common/fail2ban.nix
-  services.fail2ban.jails = {
-    ## Ban clients repeatedly hitting the catch-all (no valid FQDN)
-    nginx-catchall.settings = {
-      enabled = true;
-      filter = "nginx-catchall";
-      protocol = "tcp,udp";
-      port = "http,https";
-      logpath = "/var/log/nginx/catchall.access.log";
-      backend = "polling";
-      maxretry = 2;
-      # Categories: 14 = Port Scan, 19 = Bad Web Bot
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="14,19"]'';
-    };
-
-    ## Ban bots probing common exploit paths on real vhosts
-    nginx-botsearch.settings = {
-      enabled = true;
-      filter = "nginx-botsearch";
-      protocol = "tcp,udp";
-      port = "http,https";
-      logpath = "/var/log/nginx/access.log";
-      backend = "polling";
-      # Categories: 21 = Web App Attack, 19 = Bad Web Bot
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="21,19"]'';
-    };
-
-    ## Ban clients sending malformed/garbage requests to real vhosts
-    nginx-bad-request.settings = {
-      enabled = true;
-      filter = "nginx-bad-request";
-      protocol = "tcp,udp";
-      port = "http,https";
-      logpath = "/var/log/nginx/access.log";
-      backend = "polling";
-      # Categories: 19 = Bad Web Bot, 15 = Hacking
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="19,15"]'';
-    };
-
-    ## Ban clients that repeatedly hit rate limits on real vhosts
-    nginx-limit-req.settings = {
-      enabled = true;
-      filter = "nginx-limit-req";
-      protocol = "tcp,udp";
-      port = "http,https";
-      backend = "systemd";
-      journalmatch = "_SYSTEMD_UNIT=nginx.service";
-      maxretry = 5;
-      # Categories: 19 = Bad Web Bot
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="19"]'';
+      ## Ban clients that repeatedly hit rate limits on real vhosts
+      nginx-limit-req.settings = {
+        enabled = true;
+        filter = "nginx-limit-req";
+        protocol = "tcp,udp";
+        port = "http,https";
+        backend = "systemd";
+        journalmatch = "_SYSTEMD_UNIT=nginx.service";
+        maxretry = 5;
+        # Categories: 19 = Bad Web Bot
+        action = ''
+          %(action_)s
+                         abuseipdb-nixos[abuseipdb_category="19"]'';
+      };
     };
   };
 }
 
-===== modules/reverse-proxy/html/random.html =====
+===== modules/nixos/reverse-proxy/html/random.html =====
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1424,8 +1318,13 @@ in
 </body>
 </html>
 
-===== modules/reverse-proxy/nginx.nix =====
-{ pkgs, ... }:
+===== modules/nixos/reverse-proxy/nginx.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   # Declaratively generate a self-signed "snake oil" certificate.
   snakeoilCert =
@@ -1443,57 +1342,60 @@ let
       '';
 in
 {
-  ## Nginx
-  services.nginx = {
-    enable = true;
-    package = pkgs.angie;
-    enableReload = true;
+  config = lib.mkIf config.my.reverseProxy.enable {
+    ## Nginx
+    services.nginx = {
+      enable = true;
+      package = pkgs.angie;
+      enableReload = true;
+      recommendedTlsSettings = true;
+      recommendedProxySettings = true;
+      recommendedGzipSettings = true;
+      recommendedOptimisation = true;
+      recommendedBrotliSettings = true;
+      clientMaxBodySize = "100m";
+      commonHttpConfig = ''
+        # Rate limiting zone — shared across all vhosts
+        limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+      '';
+    };
 
-    recommendedTlsSettings = true;
-    recommendedProxySettings = true;
-    recommendedGzipSettings = true;
-    recommendedOptimisation = true;
-    recommendedBrotliSettings = true;
+    systemd.services.nginx.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
 
-    clientMaxBodySize = "100m";
-    commonHttpConfig = ''
-      # Rate limiting zone — shared across all vhosts
-      limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
-    '';
+    ## Catch-all: drop ALL unmatched traffic (HTTP + HTTPS) → 444
+    services.nginx.virtualHosts."_" = {
+      default = true;
+      addSSL = true;
+      sslCertificate = "${snakeoilCert}/cert.pem";
+      sslCertificateKey = "${snakeoilCert}/key.pem";
+      extraConfig = ''
+        access_log /var/log/nginx/catchall.access.log;
+        error_log  /var/log/nginx/catchall.error.log;
+        return 444;
+      '';
+    };
+
+    ## Firewall (IPv4 + IPv6)
+    networking.firewall.allowedTCPPorts = [
+      80
+      443
+    ];
+    networking.firewall.allowedUDPPorts = [ 443 ];
   };
-
-  systemd.services.nginx.unitConfig.OnFailure = [ "notify-failure@%n.service" ];
-
-  ## Catch-all: drop ALL unmatched traffic (HTTP + HTTPS) → 444
-  services.nginx.virtualHosts."_" = {
-    default = true;
-    addSSL = true;
-    sslCertificate = "${snakeoilCert}/cert.pem";
-    sslCertificateKey = "${snakeoilCert}/key.pem";
-
-    extraConfig = ''
-      access_log /var/log/nginx/catchall.access.log;
-      error_log  /var/log/nginx/catchall.error.log;
-      return 444;
-    '';
-  };
-
-  ## Firewall (IPv4 + IPv6)
-  networking.firewall.allowedTCPPorts = [
-    80
-    443
-  ];
-  networking.firewall.allowedUDPPorts = [ 443 ];
 }
 
-===== modules/reverse-proxy/testPage.nix =====
-{ config, pkgs, ... }:
-
+===== modules/nixos/reverse-proxy/test-page.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
-  domain = "${config.networking.hostName}.duckdns.org";
-
+  cfg = config.my.reverseProxy;
   testPageFile = ./html/random.html;
-
   webroot = pkgs.runCommand "nginx-test-page" { } ''
     mkdir -p $out
     substitute ${testPageFile} $out/index.html \
@@ -1501,764 +1403,363 @@ let
   '';
 in
 {
-  services.nginx.virtualHosts.${domain} = {
-    forceSSL = true;
-    enableACME = true;
-    acmeRoot = null;
-    http3 = true;
-    quic = true;
-
-    extraConfig = ''
-      add_header Alt-Svc 'h3=":443"; ma=86400' always;
-    '';
-
-    locations."/" = {
-      root = webroot;
-      index = "index.html";
+  config = lib.mkIf (cfg.enable && cfg.testPage.enable) {
+    services.nginx.virtualHosts.${cfg.domain} = {
+      forceSSL = true;
+      enableACME = true;
+      acmeRoot = null;
+      http3 = true;
+      quic = true;
       extraConfig = ''
-        limit_req zone=general burst=20 nodelay;
+        add_header Alt-Svc 'h3=":443"; ma=86400' always;
       '';
-    };
-  };
-}
-
-===== modules/smartd.nix =====
-# Currently not in use — I only have VMs and Pi SD cards running on servers, but keeping it for future bare-metal development
-{ ... }:
-{
-  # S.M.A.R.T disk monitoring
-  services.smartd = {
-    enable = true;
-    defaults.monitored = "-a -o on -S on -W 4,45,50 -s (S/../.././02|L/../../6/03)";
-    notifications.mail = {
-      enable = true;
-      recipient = "root";
-    };
-  };
-}
-
-===== nixos-anywhere-add-host-guide.md =====
-# Adding a New Host with nixos-anywhere
-
-A guide to adding a new machine to an existing
-[nixos-config](https://github.com/Smithoo4/nixos-config) flake and deploying
-it remotely using [nixos-anywhere](https://github.com/nix-community/nixos-anywhere).
-
-nixos-anywhere SSH's into a running Linux system, streams a NixOS environment
-into memory using `kexec`, partitions and formats the disk using
-[Disko](https://github.com/nix-community/disko), and installs NixOS. This
-guide covers registering the new host in the flake, creating its configuration
-files, generating and wiring in its age key, re-encrypting secrets, and
-running the remote install.
-
----
-
-## Definitions
-
-**Source machine** is the computer where you run the `nixos-anywhere` command.
-It needs Nix installed with flakes and `nix-command` enabled. It can be NixOS,
-macOS with nix-darwin, or any Linux system with Nix.
-
-**Target machine** is the computer you are installing NixOS onto. It must be
-reachable over SSH from the source machine and must be running one of:
-
-- The **NixOS minimal ISO** (recommended, works on any hardware).
-- Any Linux system with `kexec` support (e.g. a fresh VPS, a cloud VM, a
-  bare-metal server booted from a rescue image).
-
----
-
-## Assumptions
-
-- You have a working [nixos-config](https://github.com/Smithoo4/nixos-config)
-  repository structured with Flakes, Disko, sops-nix, and Home Manager.
-- The source machine has the `nixos-config` repository cloned and has `age`
-  and `sops` installed.
-- The source machine has the admin age key available at
-  `~/.config/sops/age/keys.txt` (or `SOPS_AGE_KEY_FILE` set). This is
-  required to re-encrypt secrets in Section 6.
-- The source machine can reach the target machine over SSH. How to set this
-  up is covered in [Section 1](#1-prepare-the-target-machine).
-- The target machine should have a DHCP reservation (based on its MAC address)
-  so that its IP address does not change between boots. Without this, the
-  machine may receive a different IP after rebooting into the kexec environment
-  or the newly installed system, causing nixos-anywhere to lose its connection
-  mid-install.
-- The following placeholders are used throughout this guide. Substitute your
-  own values wherever they appear:
-
-| Placeholder | Meaning |
-|---|---|
-| `<hostname>` | The hostname for the new machine (e.g. `oneohm`, `myserver`) |
-| `<TARGET-IP>` | The IP address of the target machine |
-| `<PUBKEY>` | The age public key generated for the new host |
-| `<DISK>` | The target disk device path (e.g. `/dev/vda`, `/dev/sda`) |
-
----
-
-## Table of Contents
-
-1. [Prepare the Target Machine](#1-prepare-the-target-machine)
-2. [Identify the Target Disk](#2-identify-the-target-disk)
-3. [Update the Flake on Your Source Machine](#3-update-the-flake-on-your-source-machine)
-4. [Create the Host Directory and Files](#4-create-the-host-directory-and-files)
-5. [Generate the Host Age Key](#5-generate-the-host-age-key)
-6. [Update `.sops.yaml` and Re-encrypt Secrets](#6-update-sopsyaml-and-re-encrypt-secrets)
-7. [Commit and Push](#7-commit-and-push)
-8. [Run the nixos-anywhere Install](#8-run-the-nixos-anywhere-install)
-9. [Post-Install Checks and Cleanup](#9-post-install-checks-and-cleanup)
-
-**Appendices**
-
-- [Appendix A: Setting Up binfmt for Cross-Architecture Builds](#appendix-a-setting-up-binfmt-for-cross-architecture-builds)
-
----
-
-## 1. Prepare the Target Machine
-
-nixos-anywhere needs SSH access to the target as `root`, or as a user who can
-run `sudo` without a password.
-
-### 1.1 NixOS live environment (recommended)
-
-Boot the target from the [NixOS minimal ISO](https://nixos.org/download/#nixos-iso)
-(for x86_64), or from a NixOS SD card image (for Raspberry Pi 4).
-
-This is the universal approach and is **required** when the target does not
-support `kexec` (e.g. Raspberry Pi 4). When nixos-anywhere detects that the target is
-already running NixOS, it skips the kexec step entirely.
-
-At the live console, switch to root and set up SSH access:
-
-**Option A: Add your SSH public key (preferred)**
-
-```bash
-sudo -i
-mkdir -p /root/.ssh
-cat <<EOF > /root/.ssh/authorized_keys
-ssh-ed25519 <YOUR-PUBLIC-KEY>
-EOF
-chmod 700 /root/.ssh
-chmod 600 /root/.ssh/authorized_keys
-systemctl start sshd
-ip addr show
-```
-
-Replace `<YOUR-PUBLIC-KEY>` with your SSH public key. You can add multiple
-keys, one per line. Note the IP address shown on your network interface
-(e.g. `enp1s0`, `eth0`, `ens3`). That is your `<TARGET-IP>`.
-
-**Option B: Set a root password**
-
-If you prefer password authentication for the live session:
-
-```bash
-sudo -i
-passwd
-systemctl start sshd
-ip addr show
-```
-
-Enter a temporary password when prompted. Note the IP address. On your
-source machine, connect with:
-
-```bash
-ssh -o StrictHostKeyChecking=accept-new root@<TARGET-IP>
-```
-
-> **Note:** The live ISO (or SD card image) is a throwaway environment. It is
-> safe to automatically accept the SSH host fingerprint with
-> `StrictHostKeyChecking=accept-new`.
-
-### 1.2 Already running Linux with kexec (VPS / cloud instances)
-
-Most providers give you root SSH access by default, or let you inject an SSH
-public key at provisioning time. If the target is running a generic Linux
-distro with `kexec` support, nixos-anywhere can take over without booting from
-an ISO — it loads a NixOS environment into memory via `kexec` first.
-
-Confirm `kexec` is available on the target:
-
-```bash
-cat /proc/sys/kernel/kexec_load_disabled
-```
-
-`0` means kexec is enabled — proceed with the install. `1` means kexec is
-disabled — boot from a NixOS live environment instead
-([Section 1.1](#11-nixos-live-environment-recommended)).
-
-**Non-root user with passwordless sudo**
-
-If you can only SSH in as a non-root user, that user must be able to run
-`sudo` without a password prompt. On NixOS:
-
-```nix
-security.sudo.wheelNeedsPassword = false;
-```
-
-On a generic Linux system, add to `/etc/sudoers` (via `visudo`):
-
-```
-<your-user>  ALL=(ALL) NOPASSWD: ALL
-```
-
-Verify from your source machine before proceeding:
-
-```bash
-ssh <user>@<TARGET-IP> sudo id
-```
-
-The output should be `uid=0(root)` with no password prompt.
-
----
-
-## 2. Identify the Target Disk
-
-From your source machine, SSH into the target and list block devices:
-
-```bash
-ssh root@<TARGET-IP> lsblk -o NAME,SIZE,TYPE,MODEL
-```
-
-Example output on a VM (virtio disk):
-
-```
-NAME   SIZE TYPE MODEL
-vda     40G disk
-sr0    1.1G rom  QEMU DVD-ROM
-```
-
-Example output on bare metal (SATA):
-
-```
-NAME    SIZE TYPE MODEL
-sda   476.9G disk Samsung SSD 870 EVO
-sr0     1.1G rom
-```
-
-Example output on bare metal (NVMe):
-
-```
-NAME        SIZE TYPE MODEL
-nvme0n1   476.9G disk Samsung SSD 980 PRO
-sr0         1.1G rom
-```
-
-> **WARNING:**
-> Confirm you have identified the correct disk. nixos-anywhere will **erase all
-> data on it** during the install.
-
-Note the device name. You will need it when writing `disko.nix` in the next
-section.
-
-For bare metal, prefer a stable identifier from `/dev/disk/by-id/`:
-
-```bash
-ssh root@<TARGET-IP> ls -la /dev/disk/by-id/
-```
-
-Use the entry that points to the whole disk (no `-part` suffix), for example:
-`/dev/disk/by-id/ata-Samsung_SSD_870_EVO_S3Z2NX0K123456`.
-
-> **Note:** VMs with virtio disks typically have no `/dev/disk/by-id/` entries.
-> On a VM, use the kernel device name directly (e.g. `/dev/vda`).
-
----
-
-## 3. Update the Flake on Your Source Machine
-
-All remaining steps until Section 9 are run on your source machine inside
-your cloned `nixos-config` repository.
-
-```bash
-cd ~/nixos-config   # or wherever you have the repo cloned
-```
-
-### 3.1 Add the host to `flake.nix`
-
-Open `flake.nix` and add a new entry inside `nixosConfigurations`:
-
-```nix
-<hostname> = mkHost {
-  system = "x86_64-linux";
-  hostname = "<hostname>";
-  timezone = "America/Edmonton";
-};
-```
-
-Set `system` to match your target machine's architecture. Both `x86_64-linux`
-and `aarch64-linux` are supported. Adjust `timezone` as needed.
-
-The full `nixosConfigurations` block should look something like:
-
-```nix
-nixosConfigurations = {
-  oneohm = mkHost {
-    system = "x86_64-linux";
-    hostname = "oneohm";
-    timezone = "America/Edmonton";
-  };
-
-  fiveohm = mkHost {
-    system = "aarch64-linux";
-    hostname = "fiveohm";
-    timezone = "America/Toronto";
-  };
-
-  <hostname> = mkHost {
-    system = "x86_64-linux";   # or "aarch64-linux" for ARM targets
-    hostname = "<hostname>";
-    timezone = "America/Edmonton";
-  };
-};
-```
-
-> **Note:** The `mkHost` function already imports `./modules/common` and
-> `./users/smithoo4` for every host. You do not need to add them in the
-> host's own `default.nix`.
-
----
-
-## 4. Create the Host Directory and Files
-
-### 4.1 Create the directory
-
-```bash
-mkdir -p hosts/<hostname>
-```
-
-### 4.2 `default.nix`
-
-Create `hosts/<hostname>/default.nix`. The bootloader configuration belongs
-in each host's `default.nix` since it is platform-specific.
-
-For a standard UEFI server:
-
-```nix
-{ self, ... }:
-{
-  # Bootloader (UEFI)
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 10;
-  boot.loader.efi.canTouchEfiVariables = true;
-
-  imports = [
-    # Hardware
-    ./hardware-configuration.nix
-    ./disko.nix
-
-    # Users
-    # "${self}/users/…"
-
-    # Services
-    # "${self}/modules/…"
-  ];
-
-  # Set once at install time. Do NOT change after first boot.
-  system.stateVersion = "26.05";
-}
-```
-
-> **Note:** `system.stateVersion` should match the NixOS release you are
-> installing. Check your `flake.nix` inputs (e.g. `nixos-26.05`) and use the
-> matching version string.
-
-> **Note:** For non-UEFI targets (e.g. Raspberry Pi 4 with extlinux/U-Boot),
-> the bootloader section will differ. Do not include the `systemd-boot` lines
-> for those hosts.
-
-### 4.3 `disko.nix`
-
-For more complex layouts (RAID, LVM, ZFS, multiple disks), see the
-[Disko examples](https://github.com/nix-community/disko/tree/master/example).
-
-The example below is a simple GPT layout with a 512 MB EFI partition and an
-ext4 root that fills the remainder of the disk. Use the disk path you
-identified in [Section 2](#2-identify-the-target-disk).
-
-Create `hosts/<hostname>/disko.nix`:
-
-```nix
-{ ... }:
-{
-  disko.devices = {
-    disk = {
-      main = {
-        device = "<DISK>";   # replace with your disk path
-        type = "disk";
-        content = {
-          type = "gpt";
-          partitions = {
-            ESP = {
-              type = "EF00";
-              size = "512M";
-              content = {
-                type = "filesystem";
-                format = "vfat";
-                mountpoint = "/boot";
-                mountOptions = [ "umask=0077" ];
-              };
-            };
-            root = {
-              size = "100%";
-              content = {
-                type = "filesystem";
-                format = "ext4";
-                mountpoint = "/";
-                mountOptions = [ "defaults" "noatime" ];
-              };
-            };
-          };
-        };
+      locations."/" = {
+        root = webroot;
+        index = "index.html";
+        extraConfig = ''
+          limit_req zone=general burst=20 nodelay;
+        '';
       };
     };
   };
 }
-```
 
-Replace `<DISK>` with the actual device path noted in Section 2.
-
-### 4.4 `hardware-configuration.nix` (placeholder)
-
-nixos-anywhere generates the real `hardware-configuration.nix` during the
-install and writes it back to your source machine. For now, copy the file from
-an existing host as a placeholder so the flake evaluates without errors:
-
-```bash
-cp hosts/oneohm/hardware-configuration.nix hosts/<hostname>/hardware-configuration.nix
-```
-
-nixos-anywhere will replace this file automatically during the install when you
-pass `--generate-hardware-config` (see [Section 8](#8-run-the-nixos-anywhere-install)).
-
----
-
-## 5. Generate the Host Age Key
-
-Each host needs its own age private key so it can decrypt secrets at boot.
-Generate the key on your source machine and stage it in a temporary directory.
-nixos-anywhere will copy this directory tree onto the new system before rebooting.
-
-```bash
-mkdir -p /tmp/extra/var/lib/sops-nix
-age-keygen -o /tmp/extra/var/lib/sops-nix/key.txt
-chmod 600 /tmp/extra/var/lib/sops-nix/key.txt
-```
-
-`age-keygen` prints the public key to the terminal when it runs. Copy the
-value shown on the `Public key:` line. You will paste it into `.sops.yaml`
-in the next step.
-
-> **WARNING:**
-> The private key at `/tmp/extra/var/lib/sops-nix/key.txt` is the
-> only copy. If you lose it before the system boots, the host will be unable to
-> decrypt its secrets and you will need to start this process over. Do not
-> delete `/tmp/extra` until after the install is confirmed working.
-
----
-
-## 6. Update `.sops.yaml` and Re-encrypt Secrets
-
-### 6.1 Add the new host key to `.sops.yaml`
-
-Open `.sops.yaml` and add the new host's public key:
-
-```yaml
-keys:
-  - &admin age1v492u0esm92zy34e33xd9m7z4jt3v03j233ar75k5m7s0rlxes0sxadr2t
-  - &oneohm age1ucdxf60vqnpyle47dgzkrvr3pez8tkxevfl6r6nxz5pskfc3m3sqsj9rr5
-  - &fiveohm age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
-  - &<hostname> <PUBKEY>    # paste the PUBKEY from Section 5 here
-
-creation_rules:
-  - path_regex: secrets/.*\.yaml$
-    key_groups:
-      - age:
-        - *admin
-        - *oneohm
-        - *fiveohm
-        - *<hostname>     # add this line
-```
-
-Replace `<PUBKEY>` with the value printed in Section 5.
-
-### 6.2 Re-encrypt the secrets file
-
-Tell sops to re-encrypt `secrets.yaml` so the new host key is included.
-
-```bash
-sops updatekeys secrets/secrets.yaml
-```
-
-sops will show you the updated key list and ask for confirmation. Type `y` to
-proceed. After this command, the new host can decrypt the secrets file at boot
-using its own private key.
-
----
-
-## 7. Commit and Push
-
-Stage all changes and push before running nixos-anywhere. nixos-anywhere
-fetches the flake directly from GitHub, so the remote must be up to date.
-
-```bash
-git add .
-git commit -m "hosts: add <hostname>"
-git push
-```
-
-Verify GitHub received the push and the flake evaluates cleanly:
-
-```bash
-nix flake show github:Smithoo4/nixos-config --all-systems
-```
-
-You should see `<hostname>` listed under `nixosConfigurations` in the output.
-
----
-
-## 8. Run the nixos-anywhere Install
-
-With the target reachable over SSH and the flake pushed to GitHub, run the
-install from your source machine.
-
-First, force Nix to fetch the latest version of the flake from GitHub,
-bypassing any local cache:
-
-```bash
-nix flake prefetch --refresh github:Smithoo4/nixos-config
-```
-
-### 8.1 Default install (build locally on the source machine)
-
-This is the standard approach. The system closure is built on your source
-machine and copied to the target. Use this when the source and target share
-the same architecture, or when the target has limited RAM.
-
-```bash
-nix run github:nix-community/nixos-anywhere -- \
-  --flake github:Smithoo4/nixos-config#<hostname> \
-  --generate-hardware-config nixos-generate-config \
-    hosts/<hostname>/hardware-configuration.nix \
-  --extra-files /tmp/extra \
-  root@<TARGET-IP>
-```
-
-> **Note:** If SSH'ing as a non-root user with passwordless sudo, replace
-> `root@<TARGET-IP>` with `<user>@<TARGET-IP>`. nixos-anywhere auto-detects
-> `sudo` and `doas` on the target (since ~v1.8+).
-
-### 8.2 Build on the target (`--build-on remote`)
-
-If the target has plenty of RAM and you want to avoid cross-compilation or
-binfmt setup, you can build directly on the target. During the install, the
-target is running from **RAM** (live ISO or kexec environment), so all build
-artifacts exist in RAM. Only use this when the target has enough memory.
-
-```bash
-nix run github:nix-community/nixos-anywhere -- \
-  --flake github:Smithoo4/nixos-config#<hostname> \
-  --generate-hardware-config nixos-generate-config \
-    hosts/<hostname>/hardware-configuration.nix \
-  --extra-files /tmp/extra \
-  --build-on remote \
-  root@<TARGET-IP>
-```
-
-**When to use which approach:**
-
-| Target | Target RAM | Recommendation | Why |
-|---|---|---|---|
-| x86_64 VM | varies | Default (build locally) | Same arch as source — no cross-compilation needed |
-| Raspberry Pi 4 | 2 GB | Default + binfmt on source | 2 GB can't handle building in RAM — will OOM |
-| Oracle ARM VM | 24 GB | `--build-on remote` | Plenty of resources, avoids binfmt setup |
-
-> **Note:** For cross-architecture builds (e.g. building `aarch64` from an
-> `x86_64` source), you need binfmt configured on your source machine. See
-> [Appendix A](#appendix-a-setting-up-binfmt-for-cross-architecture-builds).
-
-### 8.3 What the install does, step by step
-
-1. nixos-anywhere SSH's into `<TARGET-IP>` as root.
-2. If the target is not already running NixOS, it streams a NixOS environment
-   into memory via `kexec` and reboots into it. The machine stays reachable
-   over SSH throughout.
-3. It evaluates `github:Smithoo4/nixos-config#<hostname>` and runs Disko to
-   partition and format the disk as declared in `disko.nix`.
-4. It copies the contents of `/tmp/extra` onto the new system,
-   placing the age private key at `/var/lib/sops-nix/key.txt` before
-   first boot.
-5. `--generate-hardware-config` runs `nixos-generate-config` on the target,
-   writes the result to `hosts/<hostname>/hardware-configuration.nix` on your
-   source machine, and includes that file in the install automatically.
-6. It installs NixOS and reboots the target into the newly installed system.
-
-> **Note:** The install typically takes 5 to 15 minutes depending on network
-> speed and hardware. The target will reboot automatically at the end. Your SSH
-> connection will drop at that point; that is expected.
-
----
-
-## 9. Post-Install Checks and Cleanup
-
-### 9.1 Commit the generated hardware configuration
-
-nixos-anywhere wrote the real `hardware-configuration.nix` back to your source
-machine. Commit it now so the repo reflects the actual hardware:
-
-```bash
-# Back on your source machine
-cd ~/nixos-config
-git add hosts/<hostname>/hardware-configuration.nix
-git commit -m "hosts/<hostname>: add generated hardware-configuration"
-git push
-```
-
-> **Note:** The auto-upgrade module (`modules/common/auto-upgrade.nix`) pulls
-> from GitHub on a schedule. Committing the hardware configuration ensures the
-> next automatic upgrade uses the correct file.
-
-### 9.2 SSH into the new host
-
-The SSH host key changed during the install. Remove the old known-hosts entry
-before connecting:
-
-```bash
-ssh-keygen -R <TARGET-IP>
-```
-
-Then connect as your normal user:
-
-```bash
-ssh smithoo4@<TARGET-IP>
-```
-
-Your SSH key should authenticate automatically with no password prompt. This
-works because your authorized key is declared in `users/smithoo4/default.nix`
-and was deployed as part of the install.
-
-### 9.3 Verify the system is healthy
-
-Check that all services started cleanly:
-
-```bash
-sudo systemctl --failed
-```
-
-Review recent journal output for any warnings:
-
-```bash
-sudo journalctl -b --priority=warning
-```
-
-Confirm sops-nix decrypted secrets successfully:
-
-```bash
-sudo ls /run/secrets/
-```
-
-You should see the secrets listed in your configuration (e.g.
-`smithoo4-password`, etc.).
-
-Run a manual rebuild to confirm the host can pull and apply its configuration
-from GitHub:
-
-```bash
-sudo nixos-rebuild switch --flake github:Smithoo4/nixos-config#<hostname> --refresh
-```
-
-The `--refresh` flag forces Nix to check GitHub for the latest version of the
-flake rather than using a cached copy. If the rebuild completes successfully,
-the auto-upgrade module is wired up correctly and the host will keep itself up
-to date on its own schedule.
-
-When you are done, exit back to your source machine:
-
-```bash
-exit
-```
-
-### 9.4 Clean up the temporary age key
-
-The private key in `/tmp/extra` is no longer needed. It was copied
-onto the target during the nixos-anywhere run. Delete it from your source
-machine:
-
-```bash
-rm -rf /tmp/extra
-```
-
-> **WARNING:**
-> The canonical copy of the host's private key now lives only on the target at
-> `/var/lib/sops-nix/key.txt`. If you ever wipe the target, you will need to
-> repeat Section 5 and Section 6 to generate a new key and re-encrypt secrets.
-
----
-
-## Appendix A: Setting Up binfmt for Cross-Architecture Builds
-
-When building `aarch64` packages from an `x86_64` source machine, you need
-binfmt + QEMU to emulate the target architecture. Most packages come from
-the Hydra binary cache, so actual emulated builds are rare — but binfmt must
-be registered so Nix knows it *can* build `aarch64`.
-
-### Non-NixOS Linux (Fedora, Ubuntu, etc.)
-
-Install QEMU user emulation:
-
-- **Fedora:**
-  ```bash
-  sudo dnf install qemu-user-static
-  ```
-- **Ubuntu / Debian:**
-  ```bash
-  sudo apt update
-  sudo apt install qemu-user-static
-  ```
-
-Then run the following common steps:
-
-```bash
-# Verify aarch64 is registered
-ls /proc/sys/fs/binfmt_misc/qemu-aarch64
-
-# Tell the Nix daemon it can build aarch64
-mkdir -p ~/.config/nix
-echo "extra-platforms = aarch64-linux" >> ~/.config/nix/nix.conf
-echo "extra-sandbox-paths = /usr/bin/qemu-aarch64-static" >> ~/.config/nix/nix.conf
-
-# Restart the daemon to pick up the changes
-sudo systemctl restart nix-daemon
-```
-
-### NixOS
-
-One line in your NixOS configuration:
-
-```nix
-boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
-```
-
-Rebuild and you're done. The NixOS module handles QEMU registration
-automatically.
-
----
-
-## Reference
-
-| Resource | Link |
-|---|---|
-| nixos-anywhere repository | https://github.com/nix-community/nixos-anywhere |
-| nixos-anywhere documentation | https://nix-community.github.io/nixos-anywhere |
-| Disko repository | https://github.com/nix-community/disko |
-| Disko examples | https://github.com/nix-community/disko/tree/master/example |
-| sops-nix repository | https://github.com/Mic92/sops-nix |
-| age repository | https://github.com/FiloSottile/age |
-| nixos-config repository | https://github.com/Smithoo4/nixos-config |
-
----
-
-**Version:** 2.5 | **Last Updated:** November 2026
+===== modules/nixos/security/abuseipdb-blocklist.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.my.security.abuseipdb.blocklist;
+
+  # Blocklist: abuseipdb-s100-30d.ipv4
+  #   - 100% confidence score, 30-day window (~127k IPs)
+  #   - https://github.com/borestad/blocklist-abuseipdb
+  listUrl = "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-30d.ipv4";
+  stateDir = "/var/lib/abuseipdb-blocklist";
+  cacheFile = "${stateDir}/blocklist.nft";
+
+  updateScript = pkgs.writeShellScript "update-abuseipdb-blocklist" ''
+    set -euo pipefail
+
+    TABLE="blocklist"
+    SET="abuseipdb-v4"
+    TMPDIR=$(mktemp -d)
+    trap 'rm -rf "$TMPDIR"' EXIT
+
+    RAW="$TMPDIR/raw.txt"
+    LIST="$TMPDIR/list.txt"
+    SCRIPT="$TMPDIR/nft.conf"
+
+    echo "Downloading AbuseIPDB blocklist..."
+    ${pkgs.curl}/bin/curl -sSf --retry 3 --retry-delay 30 --max-time 120 \
+      -o "$RAW" "${listUrl}"
+
+    ${pkgs.gawk}/bin/awk '/^[0-9]/ { print $1 }' "$RAW" > "$LIST"
+
+    COUNT=$(wc -l < "$LIST")
+    if [ "$COUNT" -lt 1000 ]; then
+      echo "ERROR: only $COUNT IPs found (expected 1000+). Aborting." >&2
+      exit 1
+    fi
+
+    {
+      echo "flush set inet $TABLE $SET"
+      echo "add element inet $TABLE $SET {"
+      ${pkgs.gnused}/bin/sed 's/$/,/' "$LIST"
+      echo "}"
+    } > "$SCRIPT"
+
+    # Validate before replacing the cache
+    ${pkgs.nftables}/bin/nft -c -f "$SCRIPT"
+
+    # Atomic cache update
+    install -m 0600 "$SCRIPT" "${cacheFile}.tmp"
+    mv "${cacheFile}.tmp" "${cacheFile}"
+
+    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
+    echo "Done. $COUNT IPs loaded into inet $TABLE/$SET."
+  '';
+
+  restoreScript = pkgs.writeShellScript "restore-abuseipdb-blocklist" ''
+    set -euo pipefail
+
+    if [ ! -s "${cacheFile}" ]; then
+      echo "No cached blocklist yet; skipping."
+      exit 0
+    fi
+
+    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
+    echo "Restored cached AbuseIPDB blocklist."
+  '';
+in
+{
+  options.my.security.abuseipdb.blocklist.enable =
+    lib.mkEnableOption "daily AbuseIPDB blocklist loaded into an nftables prerouting drop set";
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = config.networking.nftables.enable;
+        message = "my.security.abuseipdb.blocklist requires networking.nftables.enable";
+      }
+    ];
+
+    # ── nftables table: empty set + prerouting drop chain ──────────────
+    networking.nftables.tables.blocklist = {
+      family = "inet";
+      content = ''
+        set abuseipdb-v4 {
+          type ipv4_addr
+          flags interval
+        }
+
+        chain prerouting {
+          type filter hook prerouting priority raw; policy accept;
+          ip saddr @abuseipdb-v4 counter drop
+        }
+      '';
+    };
+
+    # ── Daily download: fetch, cache, load ─────────────────────────────
+    systemd.services.abuseipdb-blocklist = {
+      description = "Download and load AbuseIPDB blocklist into nftables";
+      after = [
+        "network-online.target"
+        "nftables.service"
+      ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = updateScript;
+        StateDirectory = "abuseipdb-blocklist";
+        StateDirectoryMode = "0700";
+        PrivateTmp = true;
+        ProtectHome = true;
+      };
+      unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
+    };
+
+    # ── Restore cached set whenever nftables restarts or reloads ───────
+    systemd.services.abuseipdb-blocklist-restore = {
+      description = "Restore cached AbuseIPDB blocklist after nftables (re)load";
+      after = [ "nftables.service" ];
+      partOf = [ "nftables.service" ]; # follow restarts
+      wantedBy = [
+        "nftables.service"
+        "multi-user.target"
+      ];
+      unitConfig.ReloadPropagatedFrom = "nftables.service"; # follow reloads
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true; # required for ExecReload
+        ExecStart = restoreScript;
+        ExecReload = restoreScript;
+      };
+      unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
+    };
+
+    # ── Daily timer ────────────────────────────────────────────────────
+    systemd.timers.abuseipdb-blocklist = {
+      description = "Daily AbuseIPDB blocklist update";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "04:30";
+        RandomizedDelaySec = "30min";
+        Persistent = true;
+      };
+    };
+  };
+}
+
+===== modules/nixos/security/abuseipdb-report.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  self,
+  ...
+}:
+{
+  options.my.security.abuseipdb.report.enable =
+    lib.mkEnableOption "reporting banned IPs to AbuseIPDB (fail2ban action)";
+
+  config = lib.mkIf config.my.security.abuseipdb.report.enable {
+    assertions = [
+      {
+        assertion = config.my.security.fail2ban.enable;
+        message = "my.security.abuseipdb.report requires my.security.fail2ban.enable";
+      }
+    ];
+
+    sops.secrets.abuseipdb-apikey.sopsFile = "${self}/secrets/server.yaml";
+
+    environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
+      [Definition]
+      norestored = 1
+
+      actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
+                  lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
+                  ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
+                    'https://api.abuseipdb.com/api/v2/report' \
+                    -H 'Accept: application/json' \
+                    -H "Key: $APIKEY" \
+                    --data-urlencode "comment=$lgm" \
+                    --data-urlencode 'ip=<ip>' \
+                    --data 'categories=<abuseipdb_category>'
+
+      actionstart =
+      actionstop =
+      actioncheck =
+      actionunban =
+
+      [Init]
+      abuseipdb_category = 18
+    '';
+
+    # Categories: 18 = Brute-Force, 22 = SSH
+    services.fail2ban.jails.sshd.settings = {
+      action = ''
+        %(action_)s
+                       abuseipdb-nixos[abuseipdb_category="18,22"]'';
+    };
+  };
+}
+
+===== modules/nixos/security/default.nix =====
+{
+  imports = [
+    ./fail2ban.nix
+    ./abuseipdb-blocklist.nix
+    ./abuseipdb-report.nix
+  ];
+}
+
+===== modules/nixos/security/fail2ban.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.security.fail2ban;
+in
+{
+  options.my.security.fail2ban = {
+    enable = lib.mkEnableOption "fail2ban with incremental ban times";
+
+    ignoreIP = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "127.0.0.1/8"
+        "::1"
+      ];
+      description = "Addresses and networks that fail2ban never bans.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    ## fail2ban — SSH protection is pre-configured by NixOS.
+    services.fail2ban = {
+      enable = true;
+      bantime = "24h";
+      bantime-increment = {
+        enable = true;
+        multipliers = "1 2 4 8 16 32 64";
+        maxtime = "168h";
+        overalljails = true;
+      };
+      ignoreIP = cfg.ignoreIP;
+    };
+
+    systemd.services.fail2ban.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
+  };
+}
+
+# Check fail2ban is running and SSH jail is active
+# sudo fail2ban-client status
+# sudo fail2ban-client status sshd
+
+# Check the nftables rules were created
+# sudo nft list sets inet f2b-table
+
+# Watch bans in real time
+# journalctl -u fail2ban -f
+
+===== modules/nixos/server/auto-upgrade.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.server.autoUpgrade;
+in
+{
+  options.my.server.autoUpgrade = {
+    enable = lib.mkEnableOption "daily unattended nixos-rebuild from GitHub";
+    allowReboot = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Reboot automatically when an upgrade requires it (kernel, initrd, etc.).";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # Auto upgrade
+    system.autoUpgrade = {
+      enable = true;
+      flake = "github:Smithoo4/nixos-config#${config.networking.hostName}";
+      flags = [
+        "--no-write-lock-file"
+        "-L"
+      ];
+      dates = "*-*-* 10:00:00 UTC";
+      randomizedDelaySec = "5min";
+      allowReboot = cfg.allowReboot;
+    };
+
+    # Notify root on failure
+    systemd.services.nixos-upgrade.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
+  };
+}
+
+===== modules/nixos/server/default.nix =====
+{
+  imports = [
+    ./openssh.nix
+    ./auto-upgrade.nix
+  ];
+}
+
+===== modules/nixos/server/openssh.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.server.openssh;
+in
+{
+  options.my.server.openssh = {
+    enable = lib.mkEnableOption "OpenSSH server with key-only authentication";
+    allowUsers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Users allowed to log in over SSH. Empty means no AllowUsers restriction.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # OpenSSH
+    services.openssh = {
+      enable = true;
+      openFirewall = true;
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+        PermitRootLogin = "no";
+        AllowUsers = lib.mkIf (cfg.allowUsers != [ ]) cfg.allowUsers;
+      };
+    };
+  };
+}
 
 ===== README.md =====
 # NixOS Home Server Configuration
@@ -2387,49 +1888,42 @@ Thanks to everyone contributing to upstream development and NixOS support — th
   
 ### Phase 4: Deployment & Documentation
 - [X] Store configuration exclusively in GitHub (no local persistence)
-- [X] Comprehensive deployment tutorial: [Adding a New Host with nixos-anywhere](https://github.com/Smithoo4/nixos-config/blob/main/nixos-anywhere-add-host-guide.md)
+- [X] Comprehensive deployment tutorial: [Adding a New Host with nixos-anywhere](https://github.com/Smithoo4/nixos-config/blob/main/docs/nixos-anywhere-add-host-guide.md)
     - [X] Install second host (`fourohm`) pulling config from GitHub
     - [X] Evaluate [nixos-anywhere](https://github.com/nix-community/nixos-anywhere)
     - [X] Cover installing on raspberry pi 4
     - [X] Cover installing on an oracle arm VPS
 
 ### Phase 5: Refactor Configuration Layout Based on Lessons Learned
-- [ ] Repository structure & module organization
-    - [ ] Reorganize `modules/` into layers: `core`, `notify`, `server`, `security`, `reverse-proxy`, `hardware`
-    - [ ] Split `modules/common` into a true shared core and server-specific modules
-    - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
-    - [ ] Move `example-virtualhost.nix` to `docs/templates/`
-    - [ ] Move guides into `docs/`
-    - [ ] Extract the shared UEFI bootloader config into a `hardware` module
-    - [ ] Create a shared `disko` layout with the disk device set per host
-    - [ ] Move `AllowUsers` from the user module into `openssh.nix`
-- [ ] Wiring & host composition
-    - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
-    - [ ] Import all modules unconditionally via `modules/nixos/default.nix`
-    - [ ] Expose a `nixosModules.default` flake output
-    - [ ] Simplify `mkHost`: drop the `system`, `hostname` and `timezone` arguments and set them in the host files
-    - [ ] Set `nixpkgs.hostPlatform` explicitly in each host
-    - [ ] Add `roles/server.nix` using `lib.mkDefault`
-    - [ ] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
-    - [ ] Make the fail2ban `ignoreIP` list a per-host option
-    - [ ] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
+- [x] Repository structure & module organization
+    - [x] Reorganize `modules/` into layers: `core`, `notify`, `server`, `security`, `reverse-proxy`, `hardware`
+    - [x] Split `modules/common` into a true shared core and server-specific modules
+    - [x] Move `smartd.nix` into `hardware/` as an opt-in option
+    - [x] Move `example-virtualhost.nix` to `docs/templates/`
+    - [x] Move guides into `docs/`
+    - [ ] Decide where `AllowUsers` lives: currently set per host via `my.server.openssh.allowUsers`; leaning toward setting it in the user module
+- [x] Wiring & host composition
+    - [x] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
+    - [x] Import all modules unconditionally via `modules/nixos/default.nix`
+    - [x] Expose a `nixosModules.default` flake output
+    - [x] Simplify `mkHost`: drop the `system`, `hostname` and `timezone` arguments and set them in the host files
+    - [x] Set `nixpkgs.hostPlatform` explicitly in each host
+    - [x] Add `roles/server.nix` using `lib.mkDefault`
+    - [x] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
+    - [x] Make the fail2ban `ignoreIP` list a per-host option
+    - [x] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
 - [ ] Desktop & server coexistence
     - [ ] Add `roles/desktop.nix` (no fail2ban/AbuseIPDB, no unattended reboots, SSH off or LAN-only)
-    - [ ] Split Home Manager into `modules/home/core.nix` and `modules/home/desktop.nix`
+    - [ ] Add `modules/home/desktop.nix` (`modules/home/core.nix` is done)
     - [ ] Decide whether `users.mutableUsers = false` stays in core
-- [ ] Secrets management
-    - [ ] Split `secrets.yaml` into `common.yaml`, `server.yaml` and `reverse-proxy.yaml` (plus `hosts/<host>.yaml` as needed)
-    - [ ] Update `.sops.yaml` `creation_rules` for each recipient group
-    - [ ] Set `sopsFile` for each secret inside its module's `mkIf` block
-    - [ ] Run `sops updatekeys` on each secrets file
-- [ ] Formatting & cleanup
-    - [ ] Use kebab-case file names (e.g. `testPage.nix` → `test-page.nix`)
-    - [ ] Use one consistent section-comment style
-    - [ ] Move the trailing comments in `fail2ban.nix` to the file header or docs
-    - [ ] Add a `formatter` output for `nix fmt`
-- [ ] Documentation & validation
-    - [ ] Update the add-host guide for the new `mkHost`, roles and secrets layout
-    - [ ] Validate with `nix flake check` after each step
+- [x] Secrets management
+    - [x] Split `secrets.yaml` into `common.yaml`, `server.yaml` and `reverse-proxy.yaml`
+    - [x] Update `.sops.yaml` `creation_rules` for each recipient group
+    - [x] Set `sopsFile` for each secret inside its module's `mkIf` block
+    - [ ] Run `sops updatekeys` when a new host key (e.g. the desktop) is added
+- [x] Documentation & validation
+    - [x] Update the add-host guide for the new `mkHost`, roles and secrets layout
+    - [x] Validate with `nix flake check` after each step
 
 ### Phase 6: Authentication & SSO
 *Goal: Evaluate alternatives to Authelia + lldap.*
@@ -2508,47 +2002,132 @@ Thanks to everyone contributing to upstream development and NixOS support — th
 * Explore alternatives to previously used tools and services.
 * Maintain a clean, modular, and scalable configuration.
 
-===== secrets/secrets.yaml =====
-#ENC[AES256_GCM,data:t6857UeV1fg3V40wTV0=,iv:o3vVKKn9ZJYg+ls/sNGjyvsXWNkrQux1Azh5VBiSO7o=,tag:85E34bK7dytatnH/ChUekw==,type:comment]
-smithoo4-password: ENC[AES256_GCM,data:gHEJQJ++4RDRu7nzCUthtk8jT2/yd4Hk02didBur49ywxUr2891WewoFj6bUTHwolRGubX7zOKpxG8a/hMTDIJUy2LNCjqB9XYm0dfTZP1Gd86JGvoX6N0MSMx9m4ewG1JMpDR2InveeWg==,iv:JMsaRkqpF0g3/S0g2NVDV/laHUf56afaY9AQgTsalBw=,tag:GdsmG3kRi/ltwZ2RkLNviQ==,type:str]
-#ENC[AES256_GCM,data:eaiWm2l+,iv:lT96n2cewHVBu+ydDMjypuaCRQKVVAndO2G634JNVvQ=,tag:08qJlhXcTxhGxx4hgXE/sQ==,type:comment]
-msmtp-password: ENC[AES256_GCM,data:IR+YbvUnPdLgMv9c5kcx,iv:ktMbGNcrv1eYSfsIPl/Qplu79JpIv0I3HNs6ZUO2nQ4=,tag:AXOBvycgd1uZyzGH7ZXjsg==,type:str]
-msmtp-root-alias: ENC[AES256_GCM,data:rwfDBkhXaQ6CVz2Nvfge18LaDj5wgg==,iv:t8yCY8LbHA9ooPUweICxOzIRNxg7AApa/HAVKrG3xOM=,tag:2IHRaHslEuRov0Kb7KDLNw==,type:str]
-#ENC[AES256_GCM,data:/MP6cWtVKkz2q1Q=,iv:VgHmoVPiGbBnpZewExIRvX2SWjQBzIpkvt7NyeYCXoI=,tag:Rw7If5yIdIP003lVdPCegw==,type:comment]
-duckdns-token: ENC[AES256_GCM,data:XmqNF0z/JNZhMJ3ZR7ILgjmud4ez/qP3iPEXo/r379niOhJp,iv:V+MZdntcbXGjx+0MQM22q2/InY4r8gKNPc41k97abEs=,tag:HLZ+qtFNdcgexlHlhB6o8Q==,type:str]
-#ENC[AES256_GCM,data:JYOlDvuA6drSBIm+218=,iv:Ax13a6VzC7oQ2DZjZRzdPhdaw6xxlM7glzD0r3G1ta4=,tag:1GQFO35D4P7GZfa7pRdlhw==,type:comment]
-abuseipdb-apikey: ENC[AES256_GCM,data:/RXpFlzlVh/d5asEJNeEQ3Ar+3LRDoaS9HrcdBGDfi1xXzP72ZQewqupMOMmzMB/+C0E2/I7G6zQVDws23YSf7B1GUMpXhRQTISNcRnaiFU=,iv:fLcuws5L6b5TiTIupgttZAaoEXERWl7tvdffOjHp2nc=,tag:dWLKBPyAvWJNSZmWdB6B0g==,type:str]
+===== roles/server.nix =====
+{ lib, ... }:
+{
+  # Server role: unattended, internet-facing defaults.
+  # Everything uses mkDefault so a single host can override it.
+
+  my.notify.enable = lib.mkDefault true;
+
+  my.security.fail2ban.enable = lib.mkDefault true;
+  my.security.abuseipdb.report.enable = lib.mkDefault true;
+  my.security.abuseipdb.blocklist.enable = lib.mkDefault true;
+
+  my.server.openssh.enable = lib.mkDefault true;
+  my.server.autoUpgrade = {
+    enable = lib.mkDefault true;
+    allowReboot = lib.mkDefault true;
+  };
+}
+
+===== secrets/common.yaml =====
+smithoo4-password: ENC[AES256_GCM,data:549uHmlmy9rM7dJ5vt/0iNQR4UQCdtY2lNZnoQHIZFwvbhDt3gFgemAQzDX/110lY+UHBaEoUBk1LjUMVGs6vAC2se+lIZ1ITq5U1/OgAMEwXbhZE1++7Ui2kDZN7o483PLuyn3b0eDs5w==,iv:rx1vpDgOY6lqJy3pJleERYe68oYlfm+3Bs1dHjuEF60=,tag:s6IzimYhNm1QcBR4x8pA9Q==,type:str]
+msmtp-password: ENC[AES256_GCM,data:6dteWoiEfyoWeLF0G0Ld,iv:vSAnTkQtIoJAvT8/7BFy/v+K75Is6m4eT1D1Ja+fcJU=,tag:iKMWk6Y0gUVbeJOY/dcvRA==,type:str]
+msmtp-root-alias: ENC[AES256_GCM,data:WNjjOPG4d8EQzZFgiHv9B57wI1dfwg==,iv:AhDYs2TYJjZWxGJOO80hJO4EdyUqWeodniQ0AG/vgtc=,tag:Ux/+EhVUBA/YCN0QxXGOAQ==,type:str]
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA3UVZ0QXpibnRIQ2pRalhC
-            clAxQm13VC9kMmVCb3dmWk5YbkYrcFIxdDFrCkNFT3FOemVuMm1kRitpY2FxOVdy
-            cTB2RFRvNFNWUTJqVTBSSWYyUUo3RTQKLS0tIEcvOTA0dlYxYXFFK3FSV0NKZ0Fp
-            RFE2dHZYbDFDYzFDZ2l1TUJJTDhPZDgKHs25aps7UVazd0OoyPkkJAuGieakmhIz
-            jSIZCJ/UkMMH6tILtm72bMehMnJHbjtBkyf/78O/nmClNhgUTORYOA==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAyZzVMekZLaGxmNDE5UnI3
+            VXY2L3czVEYyOGM2K3gweFR1RkZGVXlBNVZjCnVDM0dPeHJ5eCtFM3JlaDAxNG5B
+            TWU4N0hMcjlzMGtjbGRGOUJRblZ6bFUKLS0tIFB4eWpOS0FORkJOYTRRdU91UGRx
+            RVFSUlRIQW1GQlBoU0RXVFlIeWdUcVEKmYkw0ttpBvLHY8ocqewr6mn1Dv7LJuAB
+            tkcoQJhro5LGc5Ed45M7r/ngMe5qUixfkZVTgo27mmNgmWvS55Mxdw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1v492u0esm92zy34e33xd9m7z4jt3v03j233ar75k5m7s0rlxes0sxadr2t
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBIV2JwS2lEMEV4RiszbkJD
-            NUZhZS9oMjUyY1FmWlNPSnN6SHRkVjNmS1hBCjBSaTNMNWJ5elhCdm93c2xmNzZT
-            RUpjSUxyYmZDTGt2U0NnR2RGelc2Um8KLS0tICtUTEk4enc4dGRMTFc5ZkZmTXBC
-            RVpqSCtsVlI5ZVBXY0JKYTlTS2tpejQK04PaR2wZvLOKO9GogMIONtQLIvY6do/a
-            mUIVO1bRoX8NnRRqaBH9bHVnTTMnfy4bsgo0/iFyYLkdwguMk2t7dg==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAwMDBxRTJvM0FJb1BhRW5B
+            UkJFWjU2ZHZtRjZLV015YkEweDMyMkw2K0ZNCi9YNjhiN0hnaDVDajF0YVRZd0Nr
+            UGFSVXArZW1ua3NhZ29CRHFZTUlwSVkKLS0tIG0zdHduU0ZrS2Z0aCtjZjFUTi9Z
+            QmJoZis5cVloc1NTMTZocVVBdWJ5WDgKEeTf2eVmYi7AwKB21fBGvMhr7Lf7gU+y
+            eYE0UKyNB7h49WD2Cx3KfIYOoQ9MAzdRbQjZWOJ8NSZwBqlz2Hfpaw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1ucdxf60vqnpyle47dgzkrvr3pez8tkxevfl6r6nxz5pskfc3m3sqsj9rr5
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBNK2RIUkpiWlNRU01WRWhL
-            QXdnaHg2cThFck01YkI3UzRFZDNKaDRsUzNzCnZ2bW83enB2NFNFUDJEdjljSWIz
-            Y1lVZk1tNmVwTzJjMzIxWkNqMkl1WGcKLS0tIDduTzQ0WTI4Z3ZOWXNQODVvV291
-            QitZY3VzVGNLVzNQNldEdzMzUXpHNUUK1EBMydMZokrlnz+LoHugnUs8yIt0gP6V
-            Y7qjbPmUj7GQEZS1HivjG352iWPJz75evpCQ1GrndySM+Fg19aUEVQ==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBqWm5rZ2ZHamtDVHJxekEz
+            QUtwZVNPS29uTFl1MVkwZnJTRlo5bU5XRlhVCll1U3UvaFkzZ3NROTh6ZWVDUU44
+            TWpoS2tGcU92TTNISFZhTWtZa2ZYZkEKLS0tIFFCRVo5VUJsSDNKaGFlMUx1c2pU
+            bHUwL1V5TkVuZXhrQXFkMHFIMVhJUWMKyHnBpysfBty/XzzRi2EAw8c4JFgOW7im
+            W9Swnaayt4pDbuL4pfqEQla+PHr//dM6DoFaXGi6M0DHJ0+txmwwHw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
-    lastmodified: "2026-11-28T16:48:15Z"
-    mac: ENC[AES256_GCM,data:3FVtk6Y3linA6vW5qCwrEYgldILYjH2EAHjzVlQUkzzOOzL6s8WEtDhERpBpQwtluNNqlj3aNjUsTLppF5PJbi5oQ1w9ivja17aT3FgRXaIU7Lzzy7/EjAqb/Gc9HJns+iDN3q9Wxgi4eJfA2ybc6p8Dh51wRJr2AgyzvTmNj2I=,iv:0ThTkpbTcu21803OYMXB58yznOW85W+lmDzN1DnpVKg=,tag:CFPyuxlGJq7ovIGmR6GDRQ==,type:str]
+    lastmodified: "2026-12-06T15:19:00Z"
+    mac: ENC[AES256_GCM,data:ztuNMRbk3FVYZT7JjgwV33MkUFfKFURSIXjaUi4pATYvkuGEIhEasWIcvg/9Yfc84kL1QTI3mbpzxxKS6JIkWsjHTjF7tKmUauf15k1k4tefUyLCjVtGi3fEbM7cDbWByejSzu9HPdzTiBoal1DDxpPZMWPKSb5Yb00m/keWZlc=,iv:IEgi798xSA/Gzo7NoGP8YOfz6YGbunlq9puXPbc+dEs=,tag:1mej6qA/Igg8/bMUP21OmA==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
+
+===== secrets/reverse-proxy.yaml =====
+duckdns-token: ENC[AES256_GCM,data:hCPuoFppcA69raiV+o7MJ68Gy8s4K2ytq1Ouso2B+WPw+0YG,iv:IPKGZEpHrWP0mFxZv/NjfdmWrMN3ZHDG/RfwtmnHkZ8=,tag:mIBY+OywMfZWKGdpoRqgTQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBPL09aZGNQdWdYTkV0eTB5
+            d0o5YStHaEMxMnBseXMwV01vY1VjNlB1TVRRCmxqZkRDM0tlakFnakh4ejNDMDdX
+            YWNWN0ZIVVZCRXJJaUY4Yk1naVdIa2MKLS0tIFBFMnZuc21rT1RxbzIvZWp2MVZU
+            SzA1M0VNWTJ6YjY5OTk0Q2FwR2Q3ZXcKnwU3F1GU8XHLg33NqsCZtZyNgkrNWFlu
+            DlCl6rIn0/1U2KDsmibPYALhQF7QsqUF+ynIU+CXCcwPEERQUdz22g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1v492u0esm92zy34e33xd9m7z4jt3v03j233ar75k5m7s0rlxes0sxadr2t
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBNWGlNeEx5bGUxczhtUjNI
+            WVNPTWVnTkxZTzZGM0xwZlJzZW5hSndNUFhBClVLL3FqYTBzdXQzMXpURU5PVHRm
+            aUcwLzVWMTRrUisyZmpnYUdWWmdXUVUKLS0tIGNpV1NtMzQ5aXN3dVFHVk1tVldy
+            MDlEeWoxdVNER3UvQ3VkMlRVcDROTGMKwKea+gCMb2gAQjeHz6l14MddaQ4X0Il4
+            WRtMol0uvBW43B8q/YinGfeWZ98la5Bt7ppsRPvMZbT4gbRljvfhQQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1ucdxf60vqnpyle47dgzkrvr3pez8tkxevfl6r6nxz5pskfc3m3sqsj9rr5
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYU1BQVjBTZk1VVGQxQitw
+            V1ZhQXBkL3hCT3lLYzNmcXNMb2lNb05TWkNjClZxMVYvcndoeUNiOUR5VmhaVGVk
+            YjZNalVZdkZmMDFaKzV1RHNVRGtlWXcKLS0tIEdFUlFBVGJYOFRNYjRQcUpWVEJk
+            MHlzWHJ6WUZ3L3J2QlA3NnBZRHBwZzAKbt38UH8/8GOBDtnadVHRKGgFrE5nRk3s
+            T4ClqmXMpNCL2wPtlNTzsBrIXBnuSDI2Hw+Xj41+Fs6U9reJGo+23g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
+    lastmodified: "2026-12-06T15:19:00Z"
+    mac: ENC[AES256_GCM,data:5Da1ymzxAhKnm2F3DEsGH2WjpJCiJYb+4dy27HAO+wUiVsSWGFKaelYdhDN1iANmhuiBtATiYwyW/VL8KggrLrLgOMEmwCKpb+ztVBwK8j/AJD0yW4RAmZMqsphNLFQwc3uG2dhnpdDnJhdZlrU3FMVQ7T1DNWYwMT8GghWNzYg=,iv:gkXpCRnBqfYbjBAelWxdlvc9TmkNuNC8Ar6FMYBdPiM=,tag:Zbjlh93NNj0HSFAQkNy44A==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
+
+===== secrets/server.yaml =====
+abuseipdb-apikey: ENC[AES256_GCM,data:k+J8+crtOz+fXHb0bS4E6tiBZXHERVnVdphu6EEWmxCAjbChP6wSTkPHSvyZhx2CVUoL92ZWh0YID2fX1Sjijf0SPy/YKsrc5kExvFjnFHA=,iv:/lon/9281/uIVoPt03m/TlfFsABil2+XDI4FOYCYl1I=,tag:afYho5j8VWNQLvzPM3K0NA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLeDVhL0ZxaHo3bG1MZ1hi
+            dHBkMVVDWXJESXBJNmVwMElIdXFjdmhlVGhBCmppWnFiKzdEUGk5cEhzNFoxZHJn
+            REhBSHY0Z2owenRwcXpJaXdaNVVidEUKLS0tIDdxcXd6Q2FickYxUXpxVkRHekJT
+            ZGdKQUx6SFM5T1dwcnl0RjQ4QnZkMlkK1pK6Q02EusluDIFS9LrXqraXi+yDLNdQ
+            Trb5zYeugiB3MBRcy9ic45teWf+zGVH55ZINUjZKPDtSzq5J4GtVMA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1v492u0esm92zy34e33xd9m7z4jt3v03j233ar75k5m7s0rlxes0sxadr2t
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBxRXdtQmdIZE5iTElRUjVj
+            bWlVUC82aWhvT0NwTW1ITFRoZkZqN2xDM0FZCmZRWEYzNEZxSnFrS2ViYmVSQ2I2
+            N3dLMDNabVRuYWVnZ0xkZXlCaWVFRFkKLS0tIGZwcnNkeVFrOEdCRXUvQ0xFWFYv
+            a1dOeVFRWERCZ2dKUzlZZFJuU2xRTU0KKfxCd5NhggANZmkI+T1UasoqiAqaHjcj
+            7PNBtx8p7ESXuU5AjUZEaqHqXNeGVSqozeb2tL2cFW4LPn4/TsfOwg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1ucdxf60vqnpyle47dgzkrvr3pez8tkxevfl6r6nxz5pskfc3m3sqsj9rr5
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBVdWZDZWFrb3dGNjVnNGs5
+            R0F3WGZBdDRXN1dOb2JQM28rTkxxdHpxUVU0CjJnRDhyRi93c2hSZDRSUldETS9Z
+            aUc5L1lpaXhqOTdYMnlwSHpRd2MwWW8KLS0tIDBtb3psaTlTQXNEeVp0eG16Mk1w
+            OEZIQkFDUlR5SmNPWmVHZndNNmlwK0UK3LwLApkMoi1bJ3bzKI620JYwdIbjEMbv
+            MXsuJ8ioz4H4gC1nip7rAxt8sASNzMAcIszu+biBD+DOB+0Q3Kp+jw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
+    lastmodified: "2026-12-06T15:19:00Z"
+    mac: ENC[AES256_GCM,data:6+RD2Vs6jGd9HpM5UZKg1uZdH4GACwnZZzjWrR+VXyQorqdXbFmhCZ4sYRaJ6RnyG0dNLm9Ydvaww9neQS0MuOYmetn0Rp7rS8OsSJMwRDSPU7IBapppm2U/tOj/WghW57yEk4B/vYOiXNLcxOsPVJjU/GQcT4NsuK7CF4LOo6Y=,iv:o7IScF2zfP6Ba+Ya1NfjUhrxcN6zDENvI2sw8L8kQVM=,tag:UwcoJYdkvCskqgD+XhDKlQ==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.3
 
@@ -2559,7 +2138,24 @@ keys:
   - &fiveohm age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
 
 creation_rules:
-  - path_regex: secrets/.*\.yaml$
+  # Needed by every host
+  - path_regex: secrets/common\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+
+  # Server hosts only
+  - path_regex: secrets/server\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+
+  # Hosts running the reverse proxy
+  - path_regex: secrets/reverse-proxy\.yaml$
     key_groups:
       - age:
           - *admin
@@ -2584,36 +2180,19 @@ creation_rules:
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKlUTJNftUHaXItYUtlCawEHUd5HA9uUYhRW8LaFknW5 huiyi@ultramarine"
     ];
   };
-  services.openssh.settings.AllowUsers = [ "smithoo4" ];
 
   # Home-manager
-  home-manager.users.smithoo4 = import ./home-manager.nix;
+  home-manager.users.smithoo4 = import ./home.nix;
 }
 
-===== users/smithoo4/home-manager.nix =====
-{ pkgs, ... }:
+===== users/smithoo4/home.nix =====
 {
-  # User Packages
-  home.packages = with pkgs; [
-    sops
-    age
-    htop
-    tree
-    wget
-    dig
-    openssl
-  ];
+  imports = [ ../../modules/home/core.nix ];
 
-  # Git
-  programs.git = {
-    enable = true;
-    settings = {
-      user = {
-        name = "smithoo4";
-        email = "13087392+Smithoo4@users.noreply.github.com";
-      };
-      init.defaultBranch = "main";
-    };
+  # Git identity
+  programs.git.settings.user = {
+    name = "smithoo4";
+    email = "13087392+Smithoo4@users.noreply.github.com";
   };
 
   home.stateVersion = "25.11";

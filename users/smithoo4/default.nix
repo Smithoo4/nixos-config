@@ -15,8 +15,7 @@
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKlUTJNftUHaXItYUtlCawEHUd5HA9uUYhRW8LaFknW5 huiyi@ultramarine"
     ];
   };
-  services.openssh.settings.AllowUsers = [ "smithoo4" ];
 
   # Home-manager
-  home-manager.users.smithoo4 = import ./home-manager.nix;
+  home-manager.users.smithoo4 = import ./home.nix;
 }

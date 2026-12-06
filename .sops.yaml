@@ -4,7 +4,24 @@ keys:
   - &fiveohm age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
 
 creation_rules:
-  - path_regex: secrets/.*\.yaml$
+  # Needed by every host
+  - path_regex: secrets/common\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+
+  # Server hosts only
+  - path_regex: secrets/server\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+
+  # Hosts running the reverse proxy
+  - path_regex: secrets/reverse-proxy\.yaml$
     key_groups:
       - age:
           - *admin
