@@ -2644,8 +2644,6 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [ ] Run `sops updatekeys` on each secrets file
 - [ ] Formatting & cleanup
     - [ ] Use kebab-case file names (e.g. `testPage.nix` → `test-page.nix`)
-    - [ ] Use one consistent section-comment style
-    - [ ] Move the trailing comments in `fail2ban.nix` to the file header or docs
     - [ ] Add a `formatter` output for `nix fmt`
 - [ ] Documentation & validation
     - [ ] Update the add-host guide for the new `mkHost`, roles and secrets layout
