@@ -59,30 +59,4 @@
   environment.systemPackages = with pkgs; [
     git
   ];
-
-  # Notifications
-  my.notify.enable = true;
-
-  # Security
-  my.security.fail2ban = {
-    enable = true;
-    ignoreIP = [
-      "127.0.0.1/8"
-      "::1"
-      "192.168.0.0/24"
-    ];
-  };
-  my.security.abuseipdb.report.enable = true;
-
-  # Server
-  my.server.openssh = {
-    enable = true;
-    allowUsers = [ "smithoo4" ];
-  };
-  my.server.autoUpgrade = {
-    enable = true;
-    allowReboot = true;
-  };
-  my.security.abuseipdb.blocklist.enable = true;
-
 }

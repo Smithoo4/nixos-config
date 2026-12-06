@@ -132,7 +132,6 @@
             inputs.home-manager.nixosModules.home-manager
             ./hosts/${hostname}
             ./modules/common
-            ./users/smithoo4
           ];
         };
     in
@@ -259,6 +258,12 @@ result-*
     ./hardware-configuration.nix
     ./disko.nix
 
+    # Role
+    "${self}/roles/server.nix"
+
+    # Users
+    "${self}/users/smithoo4"
+
     # Services
     "${self}/modules/reverse-proxy"
   ];
@@ -278,7 +283,13 @@ result-*
     "149.112.122.10"
   ];
 
-  # Services
+  # Host settings
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+  my.security.fail2ban.ignoreIP = [
+    "127.0.0.1/8"
+    "::1"
+    "192.168.0.0/24"
+  ];
   my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
@@ -376,6 +387,12 @@ result-*
     ./hardware-configuration.nix
     ./disko.nix
 
+    # Role
+    "${self}/roles/server.nix"
+
+    # Users
+    "${self}/users/smithoo4"
+
     # Services
     "${self}/modules/reverse-proxy"
   ];
@@ -385,7 +402,13 @@ result-*
   boot.loader.systemd-boot.configurationLimit = 10;
   boot.loader.efi.canTouchEfiVariables = true;
 
-  # Services
+  # Host settings
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+  my.security.fail2ban.ignoreIP = [
+    "127.0.0.1/8"
+    "::1"
+    "192.168.0.0/24"
+  ];
   my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
@@ -772,32 +795,6 @@ in
   environment.systemPackages = with pkgs; [
     git
   ];
-
-  # Notifications
-  my.notify.enable = true;
-
-  # Security
-  my.security.fail2ban = {
-    enable = true;
-    ignoreIP = [
-      "127.0.0.1/8"
-      "::1"
-      "192.168.0.0/24"
-    ];
-  };
-  my.security.abuseipdb.report.enable = true;
-
-  # Server
-  my.server.openssh = {
-    enable = true;
-    allowUsers = [ "smithoo4" ];
-  };
-  my.server.autoUpgrade = {
-    enable = true;
-    allowReboot = true;
-  };
-  my.security.abuseipdb.blocklist.enable = true;
-
 }
 
 ===== modules/common/fail2ban.nix =====
@@ -2658,6 +2655,25 @@ Thanks to everyone contributing to upstream development and NixOS support — th
 * Build a flexible, reproducible home server environment.
 * Explore alternatives to previously used tools and services.
 * Maintain a clean, modular, and scalable configuration.
+
+===== roles/server.nix =====
+{ lib, ... }:
+{
+  # Server role: unattended, internet-facing defaults.
+  # Everything uses mkDefault so a single host can override it.
+
+  my.notify.enable = lib.mkDefault true;
+
+  my.security.fail2ban.enable = lib.mkDefault true;
+  my.security.abuseipdb.report.enable = lib.mkDefault true;
+  my.security.abuseipdb.blocklist.enable = lib.mkDefault true;
+
+  my.server.openssh.enable = lib.mkDefault true;
+  my.server.autoUpgrade = {
+    enable = lib.mkDefault true;
+    allowReboot = lib.mkDefault true;
+  };
+}
 
 ===== secrets/secrets.yaml =====
 #ENC[AES256_GCM,data:t6857UeV1fg3V40wTV0=,iv:o3vVKKn9ZJYg+ls/sNGjyvsXWNkrQux1Azh5VBiSO7o=,tag:85E34bK7dytatnH/ChUekw==,type:comment]

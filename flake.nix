@@ -37,7 +37,6 @@
             inputs.home-manager.nixosModules.home-manager
             ./hosts/${hostname}
             ./modules/common
-            ./users/smithoo4
           ];
         };
     in

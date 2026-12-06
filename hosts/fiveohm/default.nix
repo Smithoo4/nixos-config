@@ -11,6 +11,12 @@
     ./hardware-configuration.nix
     ./disko.nix
 
+    # Role
+    "${self}/roles/server.nix"
+
+    # Users
+    "${self}/users/smithoo4"
+
     # Services
     "${self}/modules/reverse-proxy"
   ];
@@ -30,7 +36,13 @@
     "149.112.122.10"
   ];
 
-  # Services
+  # Host settings
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+  my.security.fail2ban.ignoreIP = [
+    "127.0.0.1/8"
+    "::1"
+    "192.168.0.0/24"
+  ];
   my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
