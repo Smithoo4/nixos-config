@@ -3,7 +3,6 @@
   # System
   networking.hostName = "fiveohm";
   time.timeZone = "America/Toronto";
-  i18n.defaultLocale = "en_CA.UTF-8";
   nixpkgs.hostPlatform = "aarch64-linux";
 
   imports = [

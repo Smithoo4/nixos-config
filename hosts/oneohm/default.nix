@@ -3,7 +3,6 @@
   # System
   networking.hostName = "oneohm";
   time.timeZone = "America/Edmonton";
-  i18n.defaultLocale = "en_CA.UTF-8";
   nixpkgs.hostPlatform = "x86_64-linux";
 
   imports = [

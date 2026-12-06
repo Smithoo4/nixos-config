@@ -27,6 +27,7 @@
         "oneohm"
         "fiveohm"
       ];
+
       mkHost =
         hostname:
         nixpkgs.lib.nixosSystem {
@@ -35,12 +36,15 @@
             inputs.disko.nixosModules.disko
             inputs.sops-nix.nixosModules.sops
             inputs.home-manager.nixosModules.home-manager
+            self.nixosModules.default
             ./hosts/${hostname}
             ./modules/common
           ];
         };
     in
     {
+      nixosModules.default = import ./modules/nixos;
+
       nixosConfigurations = nixpkgs.lib.genAttrs hosts mkHost;
 
       checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
