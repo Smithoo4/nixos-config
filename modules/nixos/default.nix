@@ -5,5 +5,6 @@
     ./security
     ./server
     ./reverse-proxy
+    ./hardware
   ];
 }

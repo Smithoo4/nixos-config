@@ -613,7 +613,34 @@ result-*
     ./security
     ./server
     ./reverse-proxy
+    ./hardware
   ];
+}
+
+===== modules/nixos/hardware/default.nix =====
+{
+  imports = [
+    ./smartd.nix
+  ];
+}
+
+===== modules/nixos/hardware/smartd.nix =====
+# Currently not in use: I only have VMs and Pi SD cards running on servers,
+# but keeping it for future bare-metal development.
+{ config, lib, ... }:
+{
+  options.my.hardware.smartd.enable = lib.mkEnableOption "S.M.A.R.T. disk monitoring with mail alerts to root";
+
+  config = lib.mkIf config.my.hardware.smartd.enable {
+    services.smartd = {
+      enable = true;
+      defaults.monitored = "-a -o on -S on -W 4,45,50 -s (S/../.././02|L/../../6/03)";
+      notifications.mail = {
+        enable = true;
+        recipient = "root";
+      };
+    };
+  };
 }
 
 ===== modules/nixos/notify/default.nix =====
@@ -1705,21 +1732,6 @@ in
   };
 }
 
-===== modules/smartd.nix =====
-# Currently not in use — I only have VMs and Pi SD cards running on servers, but keeping it for future bare-metal development
-{ ... }:
-{
-  # S.M.A.R.T disk monitoring
-  services.smartd = {
-    enable = true;
-    defaults.monitored = "-a -o on -S on -W 4,45,50 -s (S/../.././02|L/../../6/03)";
-    notifications.mail = {
-      enable = true;
-      recipient = "root";
-    };
-  };
-}
-
 ===== nixos-anywhere-add-host-guide.md =====
 # Adding a New Host with nixos-anywhere
 
@@ -2583,8 +2595,6 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
     - [ ] Move `example-virtualhost.nix` to `docs/templates/`
     - [ ] Move guides into `docs/`
-    - [ ] Extract the shared UEFI bootloader config into a `hardware` module
-    - [ ] Create a shared `disko` layout with the disk device set per host
     - [ ] Move `AllowUsers` from the user module into `openssh.nix`
 - [ ] Wiring & host composition
     - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`

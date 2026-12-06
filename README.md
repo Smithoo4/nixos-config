@@ -137,8 +137,6 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [ ] Move `smartd.nix` into `hardware/` as an opt-in option
     - [ ] Move `example-virtualhost.nix` to `docs/templates/`
     - [ ] Move guides into `docs/`
-    - [ ] Extract the shared UEFI bootloader config into a `hardware` module
-    - [ ] Create a shared `disko` layout with the disk device set per host
     - [ ] Move `AllowUsers` from the user module into `openssh.nix`
 - [ ] Wiring & host composition
     - [ ] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
