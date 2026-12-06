@@ -4,5 +4,6 @@
     ./notify
     ./security
     ./server
+    ./reverse-proxy
   ];
 }

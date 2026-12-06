@@ -16,8 +16,6 @@
     # Users
     "${self}/users/smithoo4"
 
-    # Services
-    "${self}/modules/reverse-proxy"
   ];
 
   # Bootloader (UEFI — Oracle ARM A1)

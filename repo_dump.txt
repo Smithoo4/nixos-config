@@ -1,3 +1,40 @@
+===== docs/templates/example-virtualhost.nix =====
+# ┌─────────────────────────────────────────────────────────────────┐
+# │  REFERENCE ONLY — This file is NOT imported in default.nix.    │
+# │  Copy and adapt for new services.                              │
+# └─────────────────────────────────────────────────────────────────┘
+
+{ config, ... }:
+
+let
+  domain = "blog.${config.networking.hostName}.duckdns.org";
+in
+{
+  services.nginx.virtualHosts.${domain} = {
+    forceSSL = true;
+    enableACME = true;
+    acmeRoot = null;
+    http3 = true;
+    quic = true;
+
+    extraConfig = ''
+      add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    '';
+
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:8080";
+      extraConfig = ''
+        limit_req zone=general burst=20 nodelay;
+      '';
+    };
+
+    # Override clientMaxBodySize for file-heavy services
+    # locations."/upload".extraConfig = ''
+    #   client_max_body_size 2g;
+    # '';
+  };
+}
+
 ===== flake.lock =====
 {
   "nodes": {
@@ -266,8 +303,6 @@ result-*
     # Users
     "${self}/users/smithoo4"
 
-    # Services
-    "${self}/modules/reverse-proxy"
   ];
 
   # Bootloader (UEFI — Oracle ARM A1)
@@ -394,8 +429,6 @@ result-*
     # Users
     "${self}/users/smithoo4"
 
-    # Services
-    "${self}/modules/reverse-proxy"
   ];
 
   # Bootloader (UEFI)
@@ -579,6 +612,7 @@ result-*
     ./notify
     ./security
     ./server
+    ./reverse-proxy
   ];
 }
 
@@ -678,343 +712,7 @@ result-*
   };
 }
 
-===== modules/nixos/security/abuseipdb-blocklist.nix =====
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
-let
-  cfg = config.my.security.abuseipdb.blocklist;
-
-  # Blocklist: abuseipdb-s100-30d.ipv4
-  #   - 100% confidence score, 30-day window (~127k IPs)
-  #   - https://github.com/borestad/blocklist-abuseipdb
-  listUrl = "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-30d.ipv4";
-  stateDir = "/var/lib/abuseipdb-blocklist";
-  cacheFile = "${stateDir}/blocklist.nft";
-
-  updateScript = pkgs.writeShellScript "update-abuseipdb-blocklist" ''
-    set -euo pipefail
-
-    TABLE="blocklist"
-    SET="abuseipdb-v4"
-    TMPDIR=$(mktemp -d)
-    trap 'rm -rf "$TMPDIR"' EXIT
-
-    RAW="$TMPDIR/raw.txt"
-    LIST="$TMPDIR/list.txt"
-    SCRIPT="$TMPDIR/nft.conf"
-
-    echo "Downloading AbuseIPDB blocklist..."
-    ${pkgs.curl}/bin/curl -sSf --retry 3 --retry-delay 30 --max-time 120 \
-      -o "$RAW" "${listUrl}"
-
-    ${pkgs.gawk}/bin/awk '/^[0-9]/ { print $1 }' "$RAW" > "$LIST"
-
-    COUNT=$(wc -l < "$LIST")
-    if [ "$COUNT" -lt 1000 ]; then
-      echo "ERROR: only $COUNT IPs found (expected 1000+). Aborting." >&2
-      exit 1
-    fi
-
-    {
-      echo "flush set inet $TABLE $SET"
-      echo "add element inet $TABLE $SET {"
-      ${pkgs.gnused}/bin/sed 's/$/,/' "$LIST"
-      echo "}"
-    } > "$SCRIPT"
-
-    # Validate before replacing the cache
-    ${pkgs.nftables}/bin/nft -c -f "$SCRIPT"
-
-    # Atomic cache update
-    install -m 0600 "$SCRIPT" "${cacheFile}.tmp"
-    mv "${cacheFile}.tmp" "${cacheFile}"
-
-    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
-    echo "Done. $COUNT IPs loaded into inet $TABLE/$SET."
-  '';
-
-  restoreScript = pkgs.writeShellScript "restore-abuseipdb-blocklist" ''
-    set -euo pipefail
-
-    if [ ! -s "${cacheFile}" ]; then
-      echo "No cached blocklist yet; skipping."
-      exit 0
-    fi
-
-    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
-    echo "Restored cached AbuseIPDB blocklist."
-  '';
-in
-{
-  options.my.security.abuseipdb.blocklist.enable =
-    lib.mkEnableOption "daily AbuseIPDB blocklist loaded into an nftables prerouting drop set";
-
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = config.networking.nftables.enable;
-        message = "my.security.abuseipdb.blocklist requires networking.nftables.enable";
-      }
-    ];
-
-    # ── nftables table: empty set + prerouting drop chain ──────────────
-    networking.nftables.tables.blocklist = {
-      family = "inet";
-      content = ''
-        set abuseipdb-v4 {
-          type ipv4_addr
-          flags interval
-        }
-
-        chain prerouting {
-          type filter hook prerouting priority raw; policy accept;
-          ip saddr @abuseipdb-v4 counter drop
-        }
-      '';
-    };
-
-    # ── Daily download: fetch, cache, load ─────────────────────────────
-    systemd.services.abuseipdb-blocklist = {
-      description = "Download and load AbuseIPDB blocklist into nftables";
-      after = [
-        "network-online.target"
-        "nftables.service"
-      ];
-      wants = [ "network-online.target" ];
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = updateScript;
-        StateDirectory = "abuseipdb-blocklist";
-        StateDirectoryMode = "0700";
-        PrivateTmp = true;
-        ProtectHome = true;
-      };
-      unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
-    };
-
-    # ── Restore cached set whenever nftables restarts or reloads ───────
-    systemd.services.abuseipdb-blocklist-restore = {
-      description = "Restore cached AbuseIPDB blocklist after nftables (re)load";
-      after = [ "nftables.service" ];
-      partOf = [ "nftables.service" ]; # follow restarts
-      wantedBy = [
-        "nftables.service"
-        "multi-user.target"
-      ];
-      unitConfig.ReloadPropagatedFrom = "nftables.service"; # follow reloads
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true; # required for ExecReload
-        ExecStart = restoreScript;
-        ExecReload = restoreScript;
-      };
-      unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
-    };
-
-    # ── Daily timer ────────────────────────────────────────────────────
-    systemd.timers.abuseipdb-blocklist = {
-      description = "Daily AbuseIPDB blocklist update";
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = "04:30";
-        RandomizedDelaySec = "30min";
-        Persistent = true;
-      };
-    };
-  };
-}
-
-===== modules/nixos/security/abuseipdb-report.nix =====
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
-{
-  options.my.security.abuseipdb.report.enable =
-    lib.mkEnableOption "reporting banned IPs to AbuseIPDB (fail2ban action)";
-
-  config = lib.mkIf config.my.security.abuseipdb.report.enable {
-    assertions = [
-      {
-        assertion = config.my.security.fail2ban.enable;
-        message = "my.security.abuseipdb.report requires my.security.fail2ban.enable";
-      }
-    ];
-
-    sops.secrets.abuseipdb-apikey = { };
-
-    environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
-      [Definition]
-      norestored = 1
-
-      actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
-                  lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
-                  ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
-                    'https://api.abuseipdb.com/api/v2/report' \
-                    -H 'Accept: application/json' \
-                    -H "Key: $APIKEY" \
-                    --data-urlencode "comment=$lgm" \
-                    --data-urlencode 'ip=<ip>' \
-                    --data 'categories=<abuseipdb_category>'
-
-      actionstart =
-      actionstop =
-      actioncheck =
-      actionunban =
-
-      [Init]
-      abuseipdb_category = 18
-    '';
-
-    # Categories: 18 = Brute-Force, 22 = SSH
-    services.fail2ban.jails.sshd.settings = {
-      action = ''
-        %(action_)s
-                       abuseipdb-nixos[abuseipdb_category="18,22"]'';
-    };
-  };
-}
-
-===== modules/nixos/security/default.nix =====
-{
-  imports = [
-    ./fail2ban.nix
-    ./abuseipdb-blocklist.nix
-    ./abuseipdb-report.nix
-  ];
-}
-
-===== modules/nixos/security/fail2ban.nix =====
-{ config, lib, ... }:
-let
-  cfg = config.my.security.fail2ban;
-in
-{
-  options.my.security.fail2ban = {
-    enable = lib.mkEnableOption "fail2ban with incremental ban times";
-
-    ignoreIP = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [
-        "127.0.0.1/8"
-        "::1"
-      ];
-      description = "Addresses and networks that fail2ban never bans.";
-    };
-  };
-
-  config = lib.mkIf cfg.enable {
-    ## fail2ban — SSH protection is pre-configured by NixOS.
-    services.fail2ban = {
-      enable = true;
-      bantime = "24h";
-      bantime-increment = {
-        enable = true;
-        multipliers = "1 2 4 8 16 32 64";
-        maxtime = "168h";
-        overalljails = true;
-      };
-      ignoreIP = cfg.ignoreIP;
-    };
-
-    systemd.services.fail2ban.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
-      "notify-failure@%n.service"
-    ];
-  };
-}
-
-# Check fail2ban is running and SSH jail is active
-# sudo fail2ban-client status
-# sudo fail2ban-client status sshd
-
-# Check the nftables rules were created
-# sudo nft list sets inet f2b-table
-
-# Watch bans in real time
-# journalctl -u fail2ban -f
-
-===== modules/nixos/server/auto-upgrade.nix =====
-{ config, lib, ... }:
-let
-  cfg = config.my.server.autoUpgrade;
-in
-{
-  options.my.server.autoUpgrade = {
-    enable = lib.mkEnableOption "daily unattended nixos-rebuild from GitHub";
-    allowReboot = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "Reboot automatically when an upgrade requires it (kernel, initrd, etc.).";
-    };
-  };
-
-  config = lib.mkIf cfg.enable {
-    # Auto upgrade
-    system.autoUpgrade = {
-      enable = true;
-      flake = "github:Smithoo4/nixos-config#${config.networking.hostName}";
-      flags = [
-        "--no-write-lock-file"
-        "-L"
-      ];
-      dates = "*-*-* 10:00:00 UTC";
-      randomizedDelaySec = "5min";
-      allowReboot = cfg.allowReboot;
-    };
-
-    # Notify root on failure
-    systemd.services.nixos-upgrade.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
-      "notify-failure@%n.service"
-    ];
-  };
-}
-
-===== modules/nixos/server/default.nix =====
-{
-  imports = [
-    ./openssh.nix
-    ./auto-upgrade.nix
-  ];
-}
-
-===== modules/nixos/server/openssh.nix =====
-{ config, lib, ... }:
-let
-  cfg = config.my.server.openssh;
-in
-{
-  options.my.server.openssh = {
-    enable = lib.mkEnableOption "OpenSSH server with key-only authentication";
-    allowUsers = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      description = "Users allowed to log in over SSH. Empty means no AllowUsers restriction.";
-    };
-  };
-
-  config = lib.mkIf cfg.enable {
-    # OpenSSH
-    services.openssh = {
-      enable = true;
-      openFirewall = true;
-      settings = {
-        PasswordAuthentication = false;
-        KbdInteractiveAuthentication = false;
-        PermitRootLogin = "no";
-        AllowUsers = lib.mkIf (cfg.allowUsers != [ ]) cfg.allowUsers;
-      };
-    };
-  };
-}
-
-===== modules/reverse-proxy/acme.nix =====
+===== modules/nixos/reverse-proxy/acme.nix =====
 { config, lib, ... }:
 {
   config = lib.mkIf config.my.reverseProxy.enable {
@@ -1050,7 +748,7 @@ in
   };
 }
 
-===== modules/reverse-proxy/default.nix =====
+===== modules/nixos/reverse-proxy/default.nix =====
 { config, lib, ... }:
 let
   cfg = config.my.reverseProxy;
@@ -1059,7 +757,7 @@ in
   imports = [
     ./acme.nix
     ./nginx.nix
-    ./testPage.nix
+    ./test-page.nix
     ./fail2ban.nix
   ];
 
@@ -1091,44 +789,7 @@ in
   };
 }
 
-===== modules/reverse-proxy/example-virtualhost.nix =====
-# ┌─────────────────────────────────────────────────────────────────┐
-# │  REFERENCE ONLY — This file is NOT imported in default.nix.    │
-# │  Copy and adapt for new services.                              │
-# └─────────────────────────────────────────────────────────────────┘
-
-{ config, ... }:
-
-let
-  domain = "blog.${config.networking.hostName}.duckdns.org";
-in
-{
-  services.nginx.virtualHosts.${domain} = {
-    forceSSL = true;
-    enableACME = true;
-    acmeRoot = null;
-    http3 = true;
-    quic = true;
-
-    extraConfig = ''
-      add_header Alt-Svc 'h3=":443"; ma=86400' always;
-    '';
-
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:8080";
-      extraConfig = ''
-        limit_req zone=general burst=20 nodelay;
-      '';
-    };
-
-    # Override clientMaxBodySize for file-heavy services
-    # locations."/upload".extraConfig = ''
-    #   client_max_body_size 2g;
-    # '';
-  };
-}
-
-===== modules/reverse-proxy/fail2ban.nix =====
+===== modules/nixos/reverse-proxy/fail2ban.nix =====
 { config, lib, ... }:
 {
   config = lib.mkIf config.my.reverseProxy.enable {
@@ -1207,7 +868,7 @@ in
   };
 }
 
-===== modules/reverse-proxy/html/random.html =====
+===== modules/nixos/reverse-proxy/html/random.html =====
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1602,7 +1263,7 @@ in
 </body>
 </html>
 
-===== modules/reverse-proxy/nginx.nix =====
+===== modules/nixos/reverse-proxy/nginx.nix =====
 {
   config,
   lib,
@@ -1670,7 +1331,7 @@ in
   };
 }
 
-===== modules/reverse-proxy/testPage.nix =====
+===== modules/nixos/reverse-proxy/test-page.nix =====
 {
   config,
   lib,
@@ -1703,6 +1364,342 @@ in
         extraConfig = ''
           limit_req zone=general burst=20 nodelay;
         '';
+      };
+    };
+  };
+}
+
+===== modules/nixos/security/abuseipdb-blocklist.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.my.security.abuseipdb.blocklist;
+
+  # Blocklist: abuseipdb-s100-30d.ipv4
+  #   - 100% confidence score, 30-day window (~127k IPs)
+  #   - https://github.com/borestad/blocklist-abuseipdb
+  listUrl = "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-30d.ipv4";
+  stateDir = "/var/lib/abuseipdb-blocklist";
+  cacheFile = "${stateDir}/blocklist.nft";
+
+  updateScript = pkgs.writeShellScript "update-abuseipdb-blocklist" ''
+    set -euo pipefail
+
+    TABLE="blocklist"
+    SET="abuseipdb-v4"
+    TMPDIR=$(mktemp -d)
+    trap 'rm -rf "$TMPDIR"' EXIT
+
+    RAW="$TMPDIR/raw.txt"
+    LIST="$TMPDIR/list.txt"
+    SCRIPT="$TMPDIR/nft.conf"
+
+    echo "Downloading AbuseIPDB blocklist..."
+    ${pkgs.curl}/bin/curl -sSf --retry 3 --retry-delay 30 --max-time 120 \
+      -o "$RAW" "${listUrl}"
+
+    ${pkgs.gawk}/bin/awk '/^[0-9]/ { print $1 }' "$RAW" > "$LIST"
+
+    COUNT=$(wc -l < "$LIST")
+    if [ "$COUNT" -lt 1000 ]; then
+      echo "ERROR: only $COUNT IPs found (expected 1000+). Aborting." >&2
+      exit 1
+    fi
+
+    {
+      echo "flush set inet $TABLE $SET"
+      echo "add element inet $TABLE $SET {"
+      ${pkgs.gnused}/bin/sed 's/$/,/' "$LIST"
+      echo "}"
+    } > "$SCRIPT"
+
+    # Validate before replacing the cache
+    ${pkgs.nftables}/bin/nft -c -f "$SCRIPT"
+
+    # Atomic cache update
+    install -m 0600 "$SCRIPT" "${cacheFile}.tmp"
+    mv "${cacheFile}.tmp" "${cacheFile}"
+
+    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
+    echo "Done. $COUNT IPs loaded into inet $TABLE/$SET."
+  '';
+
+  restoreScript = pkgs.writeShellScript "restore-abuseipdb-blocklist" ''
+    set -euo pipefail
+
+    if [ ! -s "${cacheFile}" ]; then
+      echo "No cached blocklist yet; skipping."
+      exit 0
+    fi
+
+    ${pkgs.nftables}/bin/nft -f "${cacheFile}"
+    echo "Restored cached AbuseIPDB blocklist."
+  '';
+in
+{
+  options.my.security.abuseipdb.blocklist.enable =
+    lib.mkEnableOption "daily AbuseIPDB blocklist loaded into an nftables prerouting drop set";
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = config.networking.nftables.enable;
+        message = "my.security.abuseipdb.blocklist requires networking.nftables.enable";
+      }
+    ];
+
+    # ── nftables table: empty set + prerouting drop chain ──────────────
+    networking.nftables.tables.blocklist = {
+      family = "inet";
+      content = ''
+        set abuseipdb-v4 {
+          type ipv4_addr
+          flags interval
+        }
+
+        chain prerouting {
+          type filter hook prerouting priority raw; policy accept;
+          ip saddr @abuseipdb-v4 counter drop
+        }
+      '';
+    };
+
+    # ── Daily download: fetch, cache, load ─────────────────────────────
+    systemd.services.abuseipdb-blocklist = {
+      description = "Download and load AbuseIPDB blocklist into nftables";
+      after = [
+        "network-online.target"
+        "nftables.service"
+      ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = updateScript;
+        StateDirectory = "abuseipdb-blocklist";
+        StateDirectoryMode = "0700";
+        PrivateTmp = true;
+        ProtectHome = true;
+      };
+      unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
+    };
+
+    # ── Restore cached set whenever nftables restarts or reloads ───────
+    systemd.services.abuseipdb-blocklist-restore = {
+      description = "Restore cached AbuseIPDB blocklist after nftables (re)load";
+      after = [ "nftables.service" ];
+      partOf = [ "nftables.service" ]; # follow restarts
+      wantedBy = [
+        "nftables.service"
+        "multi-user.target"
+      ];
+      unitConfig.ReloadPropagatedFrom = "nftables.service"; # follow reloads
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true; # required for ExecReload
+        ExecStart = restoreScript;
+        ExecReload = restoreScript;
+      };
+      unitConfig.OnFailure = lib.mkIf config.my.notify.enable [ "notify-failure@%n.service" ];
+    };
+
+    # ── Daily timer ────────────────────────────────────────────────────
+    systemd.timers.abuseipdb-blocklist = {
+      description = "Daily AbuseIPDB blocklist update";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "04:30";
+        RandomizedDelaySec = "30min";
+        Persistent = true;
+      };
+    };
+  };
+}
+
+===== modules/nixos/security/abuseipdb-report.nix =====
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.my.security.abuseipdb.report.enable =
+    lib.mkEnableOption "reporting banned IPs to AbuseIPDB (fail2ban action)";
+
+  config = lib.mkIf config.my.security.abuseipdb.report.enable {
+    assertions = [
+      {
+        assertion = config.my.security.fail2ban.enable;
+        message = "my.security.abuseipdb.report requires my.security.fail2ban.enable";
+      }
+    ];
+
+    sops.secrets.abuseipdb-apikey = { };
+
+    environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
+      [Definition]
+      norestored = 1
+
+      actionban = APIKEY=$(${pkgs.coreutils}/bin/cat ${config.sops.secrets.abuseipdb-apikey.path}) && \
+                  lgm=$(${pkgs.coreutils}/bin/printf '%%.1000s\n...' "<matches>") && \
+                  ${pkgs.curl}/bin/curl --fail --tlsv1.2 -sSo /dev/null \
+                    'https://api.abuseipdb.com/api/v2/report' \
+                    -H 'Accept: application/json' \
+                    -H "Key: $APIKEY" \
+                    --data-urlencode "comment=$lgm" \
+                    --data-urlencode 'ip=<ip>' \
+                    --data 'categories=<abuseipdb_category>'
+
+      actionstart =
+      actionstop =
+      actioncheck =
+      actionunban =
+
+      [Init]
+      abuseipdb_category = 18
+    '';
+
+    # Categories: 18 = Brute-Force, 22 = SSH
+    services.fail2ban.jails.sshd.settings = {
+      action = ''
+        %(action_)s
+                       abuseipdb-nixos[abuseipdb_category="18,22"]'';
+    };
+  };
+}
+
+===== modules/nixos/security/default.nix =====
+{
+  imports = [
+    ./fail2ban.nix
+    ./abuseipdb-blocklist.nix
+    ./abuseipdb-report.nix
+  ];
+}
+
+===== modules/nixos/security/fail2ban.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.security.fail2ban;
+in
+{
+  options.my.security.fail2ban = {
+    enable = lib.mkEnableOption "fail2ban with incremental ban times";
+
+    ignoreIP = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "127.0.0.1/8"
+        "::1"
+      ];
+      description = "Addresses and networks that fail2ban never bans.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    ## fail2ban — SSH protection is pre-configured by NixOS.
+    services.fail2ban = {
+      enable = true;
+      bantime = "24h";
+      bantime-increment = {
+        enable = true;
+        multipliers = "1 2 4 8 16 32 64";
+        maxtime = "168h";
+        overalljails = true;
+      };
+      ignoreIP = cfg.ignoreIP;
+    };
+
+    systemd.services.fail2ban.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
+  };
+}
+
+# Check fail2ban is running and SSH jail is active
+# sudo fail2ban-client status
+# sudo fail2ban-client status sshd
+
+# Check the nftables rules were created
+# sudo nft list sets inet f2b-table
+
+# Watch bans in real time
+# journalctl -u fail2ban -f
+
+===== modules/nixos/server/auto-upgrade.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.server.autoUpgrade;
+in
+{
+  options.my.server.autoUpgrade = {
+    enable = lib.mkEnableOption "daily unattended nixos-rebuild from GitHub";
+    allowReboot = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Reboot automatically when an upgrade requires it (kernel, initrd, etc.).";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # Auto upgrade
+    system.autoUpgrade = {
+      enable = true;
+      flake = "github:Smithoo4/nixos-config#${config.networking.hostName}";
+      flags = [
+        "--no-write-lock-file"
+        "-L"
+      ];
+      dates = "*-*-* 10:00:00 UTC";
+      randomizedDelaySec = "5min";
+      allowReboot = cfg.allowReboot;
+    };
+
+    # Notify root on failure
+    systemd.services.nixos-upgrade.unitConfig.OnFailure = lib.mkIf config.my.notify.enable [
+      "notify-failure@%n.service"
+    ];
+  };
+}
+
+===== modules/nixos/server/default.nix =====
+{
+  imports = [
+    ./openssh.nix
+    ./auto-upgrade.nix
+  ];
+}
+
+===== modules/nixos/server/openssh.nix =====
+{ config, lib, ... }:
+let
+  cfg = config.my.server.openssh;
+in
+{
+  options.my.server.openssh = {
+    enable = lib.mkEnableOption "OpenSSH server with key-only authentication";
+    allowUsers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Users allowed to log in over SSH. Empty means no AllowUsers restriction.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # OpenSSH
+    services.openssh = {
+      enable = true;
+      openFirewall = true;
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+        PermitRootLogin = "no";
+        AllowUsers = lib.mkIf (cfg.allowUsers != [ ]) cfg.allowUsers;
       };
     };
   };

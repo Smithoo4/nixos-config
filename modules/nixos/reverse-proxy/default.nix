@@ -6,7 +6,7 @@ in
   imports = [
     ./acme.nix
     ./nginx.nix
-    ./testPage.nix
+    ./test-page.nix
     ./fail2ban.nix
   ];
 
