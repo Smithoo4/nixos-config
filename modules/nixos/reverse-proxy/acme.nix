@@ -1,8 +1,13 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  self,
+  ...
+}:
 {
   config = lib.mkIf config.my.reverseProxy.enable {
     # Sops secrets
-    sops.secrets.duckdns-token = { };
+    sops.secrets.duckdns-token.sopsFile = "${self}/secrets/reverse-proxy.yaml";
 
     sops.templates."acme-duckdns-env" = {
       content = ''

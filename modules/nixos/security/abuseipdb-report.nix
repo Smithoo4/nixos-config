@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  self,
   ...
 }:
 {
@@ -16,7 +17,7 @@
       }
     ];
 
-    sops.secrets.abuseipdb-apikey = { };
+    sops.secrets.abuseipdb-apikey.sopsFile = "${self}/secrets/server.yaml";
 
     environment.etc."fail2ban/action.d/abuseipdb-nixos.conf".text = ''
       [Definition]
