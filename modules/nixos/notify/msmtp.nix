@@ -1,9 +1,14 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  self,
+  ...
+}:
 {
   config = lib.mkIf config.my.notify.enable {
     # Sops-nix
-    sops.secrets.msmtp-password = { };
-    sops.secrets.msmtp-root-alias = { };
+    sops.secrets.msmtp-password.sopsFile = "${self}/secrets/notify.yaml";
+    sops.secrets.msmtp-root-alias.sopsFile = "${self}/secrets/notify.yaml";
 
     sops.templates."aliases" = {
       content = ''

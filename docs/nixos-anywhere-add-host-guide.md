@@ -535,8 +535,7 @@ keys:
   - &<hostname> <PUBKEY>    # paste the PUBKEY from Section 5 here
 
 creation_rules:
-  # Needed by every host
-  - path_regex: secrets/common\.yaml$
+  - path_regex: users/smithoo4/secrets\.yaml$
     key_groups:
       - age:
           - *admin
@@ -544,23 +543,29 @@ creation_rules:
           - *fiveohm
           - *<hostname>     # add this line
 
-  # Server hosts only
+  - path_regex: secrets/notify\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+          - *<hostname>     # add this line
+
   - path_regex: secrets/server\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
-          - *<hostname>     # add if the host uses the server role
+          - *<hostname>     # add this line
 
-  # Hosts running the reverse proxy
   - path_regex: secrets/reverse-proxy\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
-          - *<hostname>     # add if the host runs the reverse proxy
+          - *<hostname>     # add this line
 ```
 
 Replace `<PUBKEY>` with the value printed in Section 5.
@@ -571,9 +576,10 @@ Tell sops to re-encrypt each file whose rule you changed, so the new host key is
 included:
 
 ```bash
-sops updatekeys secrets/common.yaml
-sops updatekeys secrets/server.yaml          # if you added the host to this rule
-sops updatekeys secrets/reverse-proxy.yaml   # if you added the host to this rule
+sops updatekeys secrets/notify.yaml
+sops updatekeys secrets/server.yaml
+sops updatekeys secrets/reverse-proxy.yaml
+sops updatekeys users/smithoo4/secrets.yaml
 ```
 
 sops will show you the updated key list and ask for confirmation. Type `y` to
