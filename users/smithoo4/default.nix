@@ -2,6 +2,7 @@
 {
   # Secrets
   sops.secrets.smithoo4-password = {
+    sopsFile = ./secrets.yaml;
     neededForUsers = true;
   };
 

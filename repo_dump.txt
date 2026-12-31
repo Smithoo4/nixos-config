@@ -944,11 +944,11 @@ in
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1796369363,
-        "narHash": "sha256-ZFSdGT2a6iMRkmZY7tVc6Tuxuh2+udijk/COzwU+9Uo=",
+        "lastModified": 1798660921,
+        "narHash": "sha256-yROVPYA9/O/afSZxRvUwoVo8T8ViKDaATkDDCqbNw0Q=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "64ac961a07ffd23b52f06ae9f6e6fc84dad7906e",
+        "rev": "2709090f5307336e6701fbf51eec560a40a57d48",
         "type": "github"
       },
       "original": {
@@ -973,11 +973,11 @@ in
         ]
       },
       "locked": {
-        "lastModified": 1796303628,
-        "narHash": "sha256-iTiR9jR4eQz71CPCpaVSbSRzKqRfwcEDDriQ+GNHLio=",
+        "lastModified": 1796704025,
+        "narHash": "sha256-aE8NIdGrZ/b9c6htSyYU7kl9tEXyLayCduCYMewX1Yw=",
         "owner": "Mic92",
         "repo": "sops-nix",
-        "rev": "d797e27c9d03344ffafabb8552549441517b04df",
+        "rev": "031cadb3ecf121a36c6808fd920bc7475e4215e7",
         "type": "github"
       },
       "original": {
@@ -1483,9 +1483,7 @@ result-*
 }
 
 ===== modules/nixos/core/sops.nix =====
-{ self, ... }:
 {
-  sops.defaultSopsFile = "${self}/secrets/common.yaml";
   sops.defaultSopsFormat = "yaml";
   sops.age.keyFile = "/var/lib/sops-nix/key.txt";
 }
@@ -1537,12 +1535,17 @@ result-*
 }
 
 ===== modules/nixos/notify/msmtp.nix =====
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  self,
+  ...
+}:
 {
   config = lib.mkIf config.my.notify.enable {
     # Sops-nix
-    sops.secrets.msmtp-password = { };
-    sops.secrets.msmtp-root-alias = { };
+    sops.secrets.msmtp-password.sopsFile = "${self}/secrets/notify.yaml";
+    sops.secrets.msmtp-root-alias.sopsFile = "${self}/secrets/notify.yaml";
 
     sops.templates."aliases" = {
       content = ''
@@ -2921,6 +2924,43 @@ sops:
     unencrypted_suffix: _unencrypted
     version: 3.13.3
 
+===== secrets/notify.yaml =====
+msmtp-password: ENC[AES256_GCM,data:TaAHRoVfn40CXeqpjfoi,iv:26XsmFaMNpVTqyRH92jnoyv+V2t8SNIxlPy/BMPPkYQ=,tag:5Le6F1WofjOIr30FcM6TqA==,type:str]
+msmtp-root-alias: ENC[AES256_GCM,data:wMfOEwtaII8Iq1P51HoNj3koHI+o0w==,iv:qK5n7NxPXhns/IecM0WfBqGbPmWwls2LtWOBtrXaoVg=,tag:EHH5HDl/DQecdKqetcLktg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA1bUx6dmx2QXNvWUN3eGZ3
+            Tm1mTVkzclJKOFpKMVJxUzk0MHB5ZUsvS1NJCk9VR05oQTVhT0tTS2dKalVLdTF5
+            N29kbXRyR28wckhEUExGaHhzb3NFV28KLS0tIEhyc0FVOHB2dzk3eFM4elBXaGJK
+            TDRMS1R5K3dxQldDQ2xIMDdlL0dXWmsKjRmh03BWjnuCXnOsRf5w/X3+lR3fzDc1
+            m78yYo3Mtc8pR1HTdyTqvrKI+Lrz2caRJJHJfRvgk+QaBaqBpLAJZg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1v492u0esm92zy34e33xd9m7z4jt3v03j233ar75k5m7s0rlxes0sxadr2t
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA4Um1HOXpMeTJEb1NnWHU3
+            VzI2UERZQnhxTGJETzNnWXZlZWZGRkVUVDFzCm1mZEpRTFYvK2xCQmF3WHhma2pu
+            WURpYy9DemlmVEhwZzJlL3Z4aS9WTjQKLS0tIEFpWGFYVVNFUUVybTNSUjMrWTlC
+            UkpKV1o0UStVNTY5c3JKbGpTVWtSWTgKWDFbbJasf0Y3+4Qfbze7lEgquiv6g8Jh
+            Bkbpt4dBhl1OJbviCl1X97XJyi/Meb8IbjHXbWKE9HiVXzFB+3aS0g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1ucdxf60vqnpyle47dgzkrvr3pez8tkxevfl6r6nxz5pskfc3m3sqsj9rr5
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBGVloyVlo0eUFNWjgya2JL
+            aG8xYnA0R1VSeThOVzhDUnNscWxDdk1EakhJCnNQWFNrcWVwTXRxVitkN2N6aVRx
+            ekEwemxMV1FTUVVlVGNTWFZiZFFNTG8KLS0tIDFTZFMwOGMrTUkzTWk4ci9JTU9u
+            M0tXSHVCSG1hUHd5QWhpNks1NW9ObGcKmAuNCansBMHpNqVFn+0tFqN4axCwckhi
+            uJ/VmvCKB0Z8QIlq5df++6k8pXtbw+tbl140rcXfjS5KgV5NfRl5YA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
+    lastmodified: "2026-12-31T21:58:33Z"
+    mac: ENC[AES256_GCM,data:frYhAvILY8w/9kVYeDvDcgpvu2GUi77MxiyZoN31ZdKUtyKvle7Y1o10gzTeKg8RwpyH04GyQ4dC+ayg8gklbnmefRgT66m0CPj/+vapMCtFRg3gTPXnuJNcF4G9suc8MWTeTed262R1G8tsZeqYVuMTUjhKYyrEzAcIBblftOU=,iv:T2qED1JG8gkr2oP1RBWVp0pTJFTOIR0CQF5q74Wu+fE=,tag:bAznOWBWIFG8XixmbqmZ4Q==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
+
 ===== secrets/reverse-proxy.yaml =====
 duckdns-token: ENC[AES256_GCM,data:hCPuoFppcA69raiV+o7MJ68Gy8s4K2ytq1Ouso2B+WPw+0YG,iv:IPKGZEpHrWP0mFxZv/NjfdmWrMN3ZHDG/RfwtmnHkZ8=,tag:mIBY+OywMfZWKGdpoRqgTQ==,type:str]
 sops:
@@ -3000,15 +3040,20 @@ keys:
   - &fiveohm age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
 
 creation_rules:
-  # Needed by every host
-  - path_regex: secrets/common\.yaml$
+  - path_regex: users/smithoo4/secrets\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
 
-  # Server hosts only
+  - path_regex: secrets/notify\.yaml$
+    key_groups:
+      - age:
+          - *admin
+          - *oneohm
+          - *fiveohm
+
   - path_regex: secrets/server\.yaml$
     key_groups:
       - age:
@@ -3016,7 +3061,6 @@ creation_rules:
           - *oneohm
           - *fiveohm
 
-  # Hosts running the reverse proxy
   - path_regex: secrets/reverse-proxy\.yaml$
     key_groups:
       - age:
@@ -3029,6 +3073,7 @@ creation_rules:
 {
   # Secrets
   sops.secrets.smithoo4-password = {
+    sopsFile = ./secrets.yaml;
     neededForUsers = true;
   };
 
@@ -3059,4 +3104,40 @@ creation_rules:
 
   home.stateVersion = "25.11";
 }
+
+===== users/smithoo4/secrets.yaml =====
+smithoo4-password: ENC[AES256_GCM,data:f8H3KG88is78bUxpgDWmEZ2lyohmRGyAjvRJd6DIoSmfNNhCfufEBHWFHrxluMm+Z/o3iQ+McBbPFHFoy1nmpmRiPkeLQeUCUJU+sR1r65/TxSTiGYcHMi62rLzq2HpiXW8nQ6gSZ/OFNQ==,iv:S4cNhSTcawRebD2Ido9BDPN4t5JmHGSfHqNIPDUXlQ8=,tag:ZbOj7ePeCojc0dCo30pENQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBBR08rTmd5cWJQWWFuYy9P
+            Q0Z2NGUxZjFsNkd1M2hnbjdkazROaW14Mmt3CmZPVzN4Z0h6NUF1ZmJEdmRQaEd6
+            QTc3Vkk5QnBlcnphRXJGV1B0Nm9ENncKLS0tIHFvb2JUNXE2NHhKdWVyaEpyMlpj
+            eHAvZzRGYksydGV6cXlqbG9sby9kdmsKiivvlynwRp3bmPu3SsDHhRvYpYMAKFjj
+            FfJKpfbziyq7R4+AxM13k9JaWLiOZMadzC4aoz0MpCUQKtC8jWFmxA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1v492u0esm92zy34e33xd9m7z4jt3v03j233ar75k5m7s0rlxes0sxadr2t
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0b0RrRnphOStqMFZIMVNO
+            Tk1MeUlLRW5LT0REUnYwNERPNnpoQjJod3hFCit6UTNzNXF6MHBkK3dZN2lONFQx
+            alA5cDUxOWU2aGRYU2h3Q0J3VzVrQ3MKLS0tIDRDU2Z4K09wdFZ2bkNHNEVZZHRG
+            czViOHprSEtXTXVSMGc5UFo3dHdsak0KtmkxMPXKMn+VOO6pfFSEInOijdlMgkei
+            6qsivxBmYeFcr8cAqwGqgrBwkcP5/us0G2fnghuCEWOe+0/Xo+kTEQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1ucdxf60vqnpyle47dgzkrvr3pez8tkxevfl6r6nxz5pskfc3m3sqsj9rr5
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAvZFNIMVRnZ1U0VTd4dzZp
+            b2ZLdk9HWHhlSFFQUHBiZ1BtMzQvbCtvK1ZnCmlSVEFRK3BacGx4UjdRWDMyRFVH
+            WnpGTXdsZkJ6Q3d6RkFTWWZsdFZOdnMKLS0tIHRuRU1YdFZuRy9MZElQenJabEta
+            WklHUHJiellWWENwNTlCSVMzUXF5bjAK/nhgJqpfvrsu8R6A9PjtLniQMEODAgQL
+            pmmrHVPR2YJtI2YmgJR9Vorv9A17kXwQjVOkzC/XzLP/sxn8jQEyZA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1tywx7n7hyxv3yvuf98c94ytffatutp6lenlzl4pfzj5yw2lc8ylqhr0gq2
+    lastmodified: "2026-12-31T21:58:33Z"
+    mac: ENC[AES256_GCM,data:vLTKs95g0laEOuRiyH1mqU3di2mB5hP0RZFCswIg5hZUk1kTiVx0V7dY/z+N4yQvXYA/jb67D+RALEnee/UHq1YiCC20dBL/kYpEnAY1diWkTmKk6ezzVu72+gqgb6hfsaJVPjJyOUahk0m3/el7Ma3eXokBAnLCS2gY9uxIQzM=,iv:yjSNzMxgC7XOtUFBIiOPU0Bj70yuxN2850F9ZdBHmvc=,tag:ixmEndjAv16uNoUHU+f/7g==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3
 
