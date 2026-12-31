@@ -153,10 +153,11 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [ ] Add `modules/home/desktop.nix` (`modules/home/core.nix` is done)
     - [ ] Decide whether `users.mutableUsers = false` stays in core
 - [x] Secrets management
-    - [x] Split `secrets.yaml` into `common.yaml`, `server.yaml` and `reverse-proxy.yaml`
-    - [x] Update `.sops.yaml` `creation_rules` for each recipient group
-    - [x] Set `sopsFile` for each secret inside its module's `mkIf` block
-    - [ ] Run `sops updatekeys` when a new host key (e.g. the desktop) is added
+    - [x] Split secrets by purpose: `secrets/notify.yaml`, `secrets/server.yaml`, `secrets/reverse-proxy.yaml`
+    - [x] Per-user secrets in `users/smithoo4/secrets.yaml`
+    - [x] One explicit `creation_rules` entry per secrets file
+    - [x] Set `sopsFile` for each secret inside its module
+    - [ ] Run `sops updatekeys` when a new host key is added
 - [x] Documentation & validation
     - [x] Update the add-host guide for the new `mkHost`, roles and secrets layout
     - [x] Validate with `nix flake check` after each step
