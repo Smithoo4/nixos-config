@@ -17,6 +17,9 @@
     ];
   };
 
+  # SSH access for this user (applies only on hosts that run sshd)
+  my.server.openssh.allowUsers = [ "smithoo4" ];
+
   # Home-manager
   home-manager.users.smithoo4 = import ./home.nix;
 }

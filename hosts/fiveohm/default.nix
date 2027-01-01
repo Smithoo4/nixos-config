@@ -34,7 +34,6 @@
   ];
 
   # Host settings
-  my.server.openssh.allowUsers = [ "smithoo4" ];
   my.security.fail2ban.ignoreIP = [
     "127.0.0.1/8"
     "::1"
