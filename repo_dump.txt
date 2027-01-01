@@ -65,7 +65,7 @@ A quick map of the repository, so the later sections make sense:
 flake.nix                  # host list, mkHost, nixosModules.default
 hosts/<hostname>/          # default.nix, disko.nix, hardware-configuration.nix
 roles/server.nix           # turns on the server features (mkDefault)
-users/smithoo4/            # system user + Home Manager config
+users/smithoo4/            # system user, Home Manager config, secrets.yaml
 modules/nixos/             # feature modules, all switched off until enabled
   core/                    # shared by every host (nix, sops, base, home-manager)
   notify/                  # msmtp + failure emails
@@ -74,7 +74,7 @@ modules/nixos/             # feature modules, all switched off until enabled
   reverse-proxy/           # Angie, ACME, test page, fail2ban jails
   hardware/                # smartd (opt-in)
 modules/home/core.nix      # shared Home Manager settings
-secrets/                   # common.yaml, server.yaml, reverse-proxy.yaml
+secrets/                   # notify.yaml, server.yaml, reverse-proxy.yaml
 docs/                      # this guide and templates
 ```
 
@@ -509,19 +509,27 @@ in the next step.
 
 ## 6. Update `.sops.yaml` and Re-encrypt Secrets
 
-Secrets are split by who needs to decrypt them, not by topic. Each file has
-its own rule in `.sops.yaml`, so a host is only given the files it uses:
+Secrets are split by who needs to decrypt them, not by topic. Every secrets
+file has its own rule in `.sops.yaml`, so a host is only given the files it
+uses. There are no wildcard rules: a new secrets file needs a new rule, and
+sops refuses to create a file that has none.
 
 | File | Contains | Add the host if it... |
 |---|---|---|
-| `secrets/common.yaml` | user password, msmtp password and alias | is any host (always add) |
-| `secrets/server.yaml` | AbuseIPDB API key | imports `roles/server.nix` |
+| `users/smithoo4/secrets.yaml` | `smithoo4-password` | imports `users/smithoo4` (every host does today) |
+| `secrets/notify.yaml` | msmtp password and root alias | has `my.notify.enable = true` (the server role turns this on) |
+| `secrets/server.yaml` | AbuseIPDB API key | has `my.security.abuseipdb.report.enable = true` (the server role turns this on) |
 | `secrets/reverse-proxy.yaml` | DuckDNS token | sets `my.reverseProxy.enable = true` |
 
 > **WARNING:** A host that enables a feature must be able to decrypt that
 > feature's secrets file. If it cannot, activation fails with a sops error
 > (for example "failed to decrypt"). `nix flake check` cannot catch this,
 > because it does not look inside encrypted files.
+
+> **Note:** Every secret declares its own `sopsFile`, and there is no
+> `sops.defaultSopsFile`. A secret with no `sopsFile` fails at evaluation,
+> so a missing file is caught by `nix flake check` even though the contents
+> are not.
 
 ### 6.1 Add the new host key to `.sops.yaml`
 
@@ -536,37 +544,41 @@ keys:
   - &<hostname> <PUBKEY>    # paste the PUBKEY from Section 5 here
 
 creation_rules:
+  # User: smithoo4 (hosts that import this user)
   - path_regex: users/smithoo4/secrets\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
-          - *<hostname>     # add this line
+          - *<hostname>     # add if the host imports users/smithoo4
 
+  # Failure-notification email (msmtp)
   - path_regex: secrets/notify\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
-          - *<hostname>     # add this line
+          - *<hostname>     # add if my.notify.enable is on
 
+  # AbuseIPDB reporting
   - path_regex: secrets/server\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
-          - *<hostname>     # add this line
+          - *<hostname>     # add if AbuseIPDB reporting is on
 
+  # Hosts running the reverse proxy
   - path_regex: secrets/reverse-proxy\.yaml$
     key_groups:
       - age:
           - *admin
           - *oneohm
           - *fiveohm
-          - *<hostname>     # add this line
+          - *<hostname>     # add if the host runs the reverse proxy
 ```
 
 Replace `<PUBKEY>` with the value printed in Section 5.
@@ -577,10 +589,10 @@ Tell sops to re-encrypt each file whose rule you changed, so the new host key is
 included:
 
 ```bash
-sops updatekeys secrets/notify.yaml
-sops updatekeys secrets/server.yaml
-sops updatekeys secrets/reverse-proxy.yaml
-sops updatekeys users/smithoo4/secrets.yaml
+sops updatekeys users/smithoo4/secrets.yaml   # if you added the host to this rule
+sops updatekeys secrets/notify.yaml           # if you added the host to this rule
+sops updatekeys secrets/server.yaml           # if you added the host to this rule
+sops updatekeys secrets/reverse-proxy.yaml    # if you added the host to this rule
 ```
 
 sops will show you the updated key list and ask for confirmation. Type `y` to
@@ -764,7 +776,15 @@ sudo ls /run/secrets /run/secrets-for-users
 A server with the reverse proxy should show `abuseipdb-apikey`,
 `duckdns-token`, `msmtp-password` and `msmtp-root-alias` in `/run/secrets`,
 and `smithoo4-password` in `/run/secrets-for-users`. A host without the reverse
-proxy will not have `duckdns-token`.
+proxy will not have `duckdns-token`. Each name appears only if the host
+enabled the feature that declares it.
+
+Confirm the login password works, because the password hash comes from
+`users/smithoo4/secrets.yaml`:
+
+```bash
+sudo -k && sudo true && echo "sudo password works"
+```
 
 Run a manual rebuild to confirm the host can pull and apply its configuration
 from GitHub:
@@ -864,7 +884,7 @@ automatically.
 
 ---
 
-**Version:** 3.0 | **Last Updated:** December 2026
+**Version:** 3.1 | **Last Updated:** December 2026
 
 ===== docs/templates/example-virtualhost.nix =====
 # ┌─────────────────────────────────────────────────────────────────┐
