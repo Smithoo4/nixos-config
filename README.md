@@ -137,7 +137,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [x] Move `smartd.nix` into `hardware/` as an opt-in option
     - [x] Move `example-virtualhost.nix` to `docs/templates/`
     - [x] Move guides into `docs/`
-    - [ ] Decide where `AllowUsers` lives: currently set per host via `my.server.openssh.allowUsers`; leaning toward setting it in the user module
+    - [x] Move `AllowUsers` into the user module: each user sets `my.server.openssh.allowUsers` in `users/<name>/default.nix`, and an assertion requires at least one user when SSH is enabled
 - [x] Wiring & host composition
     - [x] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
     - [x] Import all modules unconditionally via `modules/nixos/default.nix`
@@ -148,7 +148,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [x] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
     - [x] Make the fail2ban `ignoreIP` list a per-host option
     - [x] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
-- [ ] Desktop & server coexistence
+- [ ] Desktop & server coexistence (planning for the future)
     - [ ] Add `roles/desktop.nix` (no fail2ban/AbuseIPDB, no unattended reboots, SSH off or LAN-only)
     - [ ] Add `modules/home/desktop.nix` (`modules/home/core.nix` is done)
     - [ ] Decide whether `users.mutableUsers = false` stays in core

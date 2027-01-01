@@ -1209,7 +1209,6 @@ result-*
   ];
 
   # Host settings
-  my.server.openssh.allowUsers = [ "smithoo4" ];
   my.security.fail2ban.ignoreIP = [
     "127.0.0.1/8"
     "::1"
@@ -1326,7 +1325,6 @@ result-*
   boot.loader.efi.canTouchEfiVariables = true;
 
   # Host settings
-  my.server.openssh.allowUsers = [ "smithoo4" ];
   my.security.fail2ban.ignoreIP = [
     "127.0.0.1/8"
     "::1"
@@ -2633,11 +2631,18 @@ in
     allowUsers = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      description = "Users allowed to log in over SSH. Empty means no AllowUsers restriction.";
+      description = "Users allowed to log in over SSH. Set by each user module; empty means no AllowUsers restriction.";
     };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.allowUsers != [ ];
+        message = "my.server.openssh requires at least one user in allowUsers (set it in the user module), otherwise sshd accepts any user with a key";
+      }
+    ];
+
     # OpenSSH
     services.openssh = {
       enable = true;
@@ -2792,7 +2797,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [x] Move `smartd.nix` into `hardware/` as an opt-in option
     - [x] Move `example-virtualhost.nix` to `docs/templates/`
     - [x] Move guides into `docs/`
-    - [ ] Decide where `AllowUsers` lives: currently set per host via `my.server.openssh.allowUsers`; leaning toward setting it in the user module
+    - [x] Move `AllowUsers` into the user module: each user sets `my.server.openssh.allowUsers` in `users/<name>/default.nix`, and an assertion requires at least one user when SSH is enabled
 - [x] Wiring & host composition
     - [x] Convert feature modules to custom options under the `my.*` namespace using `lib.mkIf`
     - [x] Import all modules unconditionally via `modules/nixos/default.nix`
@@ -2803,7 +2808,7 @@ Thanks to everyone contributing to upstream development and NixOS support — th
     - [x] Add assertions for cross-module dependencies (e.g. reverse proxy requires fail2ban/AbuseIPDB)
     - [x] Make the fail2ban `ignoreIP` list a per-host option
     - [x] Make the `notify-failure@` `OnFailure` hooks conditional on `my.notify.enable`
-- [ ] Desktop & server coexistence
+- [ ] Desktop & server coexistence (planning for the future)
     - [ ] Add `roles/desktop.nix` (no fail2ban/AbuseIPDB, no unattended reboots, SSH off or LAN-only)
     - [ ] Add `modules/home/desktop.nix` (`modules/home/core.nix` is done)
     - [ ] Decide whether `users.mutableUsers = false` stays in core
@@ -3076,6 +3081,9 @@ creation_rules:
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKlUTJNftUHaXItYUtlCawEHUd5HA9uUYhRW8LaFknW5 huiyi@ultramarine"
     ];
   };
+
+  # SSH access for this user (applies only on hosts that run sshd)
+  my.server.openssh.allowUsers = [ "smithoo4" ];
 
   # Home-manager
   home-manager.users.smithoo4 = import ./home.nix;
