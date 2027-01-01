@@ -65,7 +65,7 @@ A quick map of the repository, so the later sections make sense:
 flake.nix                  # host list, mkHost, nixosModules.default
 hosts/<hostname>/          # default.nix, disko.nix, hardware-configuration.nix
 roles/server.nix           # turns on the server features (mkDefault)
-users/smithoo4/            # system user, Home Manager config, secrets.yaml
+users/smithoo4/            # system user, SSH access, Home Manager config, secrets.yaml
 modules/nixos/             # feature modules, all switched off until enabled
   core/                    # shared by every host (nix, sops, base, home-manager)
   notify/                  # msmtp + failure emails
@@ -81,7 +81,9 @@ docs/                      # this guide and templates
 Every module under `modules/nixos/` is imported on every host through
 `self.nixosModules.default`, but each one only takes effect when its
 `my.*` option is enabled. A host chooses its features by importing a role
-(`roles/server.nix`) and setting options in its own `default.nix`.
+(`roles/server.nix`) and setting options in its own `default.nix`. A host
+chooses its users by importing them, and each user module carries everything
+about that person, including their SSH access.
 
 ---
 
@@ -341,7 +343,6 @@ For a standard UEFI server:
   boot.loader.efi.canTouchEfiVariables = true;
 
   # Host settings
-  my.server.openssh.allowUsers = [ "smithoo4" ];
   my.security.fail2ban.ignoreIP = [
     "127.0.0.1/8"
     "::1"
@@ -350,21 +351,24 @@ For a standard UEFI server:
   # my.reverseProxy.enable = true;
 
   # Set once at install time. Do NOT change after first boot.
-  system.stateVersion = "26.05";
+  system.stateVersion = "26.11";
 }
 ```
 
 > **Note:** `system.stateVersion` should match the NixOS release you are
-> installing. Check your `flake.nix` inputs (e.g. `nixos-26.05`) and use the
-> matching version string.
+> installing. Check your `flake.nix` inputs (e.g. `nixos-26.11`) and use the
+> matching version string. Existing hosts keep the version they were installed
+> with (`oneohm` and `fiveohm` use `"25.11"`), so do not change it on upgrade.
 
 > **Note:** For non-UEFI targets (e.g. Raspberry Pi 4 with extlinux/U-Boot),
 > the bootloader section will differ. Do not include the `systemd-boot` lines
 > for those hosts.
 
-> **WARNING:** Always set `my.server.openssh.allowUsers`. If the list is empty,
-> sshd does not apply an `AllowUsers` restriction, and any user with a valid
-> key can log in.
+> **WARNING:** SSH access comes from the users you import, not from the host.
+> Each user module (for example `users/smithoo4/default.nix`) sets
+> `my.server.openssh.allowUsers` for itself. A host that enables sshd but
+> imports no user fails `nix flake check` with an assertion, because an empty
+> list would let any user with a valid key log in.
 
 > **Note:** The locale defaults to `en_CA.UTF-8` from the core module. Set
 > `i18n.defaultLocale` in the host file to change it.
@@ -388,12 +392,17 @@ Options a host sets itself:
 
 | Option | Purpose |
 |---|---|
-| `my.server.openssh.allowUsers` | Users allowed to SSH in (always set this) |
 | `my.security.fail2ban.ignoreIP` | Networks fail2ban never bans (defaults to loopback only) |
 | `my.reverseProxy.enable` | Angie reverse proxy with DuckDNS certificates |
 | `my.reverseProxy.domain` | Primary FQDN (defaults to `<hostname>.duckdns.org`) |
 | `my.reverseProxy.testPage.enable` | Hostname test page (defaults to on) |
 | `my.hardware.smartd.enable` | S.M.A.R.T. disk monitoring (off by default; for bare metal) |
+
+Options a user module sets for itself:
+
+| Option | Purpose |
+|---|---|
+| `my.server.openssh.allowUsers` | Adds the user to the SSH allowlist. Entries from every imported user are merged, and it only takes effect on hosts that run sshd. |
 
 For example, to stop one server from rebooting itself:
 
@@ -751,7 +760,8 @@ ssh smithoo4@<TARGET-IP>
 Your SSH key should authenticate automatically with no password prompt. This
 works because your authorized key is declared in `users/smithoo4/default.nix`
 and was deployed as part of the install. The login is only permitted because
-`my.server.openssh.allowUsers` in the host's `default.nix` lists `smithoo4`.
+`users/smithoo4/default.nix` adds `smithoo4` to `my.server.openssh.allowUsers`,
+and the host imports that user.
 
 ### 9.3 Verify the system is healthy
 
@@ -884,7 +894,7 @@ automatically.
 
 ---
 
-**Version:** 3.1 | **Last Updated:** December 2026
+**Version:** 3.2 | **Last Updated:** January 2027
 
 ===== docs/templates/example-virtualhost.nix =====
 # ┌─────────────────────────────────────────────────────────────────┐
